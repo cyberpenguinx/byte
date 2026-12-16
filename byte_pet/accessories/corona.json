@@ -1,0 +1,18 @@
+{
+ "name": "Corona",
+ "slot": "head",
+ "anchor": [
+  3,
+  2
+ ],
+ "palette": {
+  "Y": "#f5c542",
+  "y": "#c9962a",
+  "R": "#e2463f"
+ },
+ "grid": [
+  "Y..Y..Y",
+  "YYYRYYY",
+  "yyyyyyy"
+ ]
+}

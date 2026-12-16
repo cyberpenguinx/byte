@@ -1,0 +1,16 @@
+{
+ "name": "Occhiali da sole",
+ "slot": "eyes",
+ "anchor": [
+  2,
+  0
+ ],
+ "palette": {
+  "S": "#101216",
+  "H": "#5a6272"
+ },
+ "grid": [
+  "HSSHS",
+  "SS.SS"
+ ]
+}

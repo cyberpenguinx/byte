@@ -1,0 +1,17 @@
+{
+ "name": "Sciarpa rossa",
+ "slot": "neck",
+ "anchor": [
+  4,
+  0
+ ],
+ "palette": {
+  "R": "#e2463f",
+  "r": "#b3302b"
+ },
+ "grid": [
+  "RRRRRRRRR",
+  "Rr.......",
+  "Rr......."
+ ]
+}

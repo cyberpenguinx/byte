@@ -1,0 +1,17 @@
+{
+ "name": "Papillon",
+ "slot": "neck",
+ "anchor": [
+  2,
+  0
+ ],
+ "palette": {
+  "Q": "#2f5bd3",
+  "q": "#1f3f9e"
+ },
+ "grid": [
+  "Q...Q",
+  "QQqQQ",
+  "Q...Q"
+ ]
+}

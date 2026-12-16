@@ -1,0 +1,141 @@
+"""Avvio di Byte.
+
+  byte-pet                         avvia Byte (se c'e' gia', lo fa riapparire)
+  byte-pet --status                cosa sta facendo e perche'
+  byte-pet --show                  interrompe la sessione di concentrazione
+  byte-pet --quit                  chiude Byte
+  byte-pet --install-gnome-helper  installa l'estensione GNOME (app in primo piano e finestre)
+"""
+
+import argparse
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+SOCKET_NAME = f"byte-pet-{os.getuid()}"
+HELPER_UUID = "bytepet-helper@bytepet.github.io"
+
+
+def install_gnome_helper():
+    src = Path(__file__).parent / "gnome-extension" / HELPER_UUID
+    if os.environ.get("FLATPAK_ID"):  # in Flatpak XDG_DATA_HOME e' dentro ~/.var/app
+        base = Path.home() / ".local/share"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    dest = base / "gnome-shell" / "extensions" / HELPER_UUID
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(src, dest)
+    print(f"Estensione copiata in {dest}")
+    if shutil.which("gnome-extensions"):
+        r = subprocess.run(["gnome-extensions", "enable", HELPER_UUID], capture_output=True, text=True)
+        ok, err = r.returncode == 0, r.stderr.strip()
+    else:  # es. dentro Flatpak: chiediamo a GNOME Shell via D-Bus
+        r = subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.Shell.Extensions",
+                            "--object-path", "/org/gnome/Shell/Extensions",
+                            "--method", "org.gnome.Shell.Extensions.EnableExtension", HELPER_UUID],
+                           capture_output=True, text=True) if shutil.which("gdbus") else None
+        ok, err = (r is not None and r.returncode == 0), (r.stderr.strip() if r else "gdbus non trovato")
+    print("Estensione attivata." if ok else f"Non sono riuscito ad attivarla subito: {err}")
+    print("Su Wayland GNOME carica le estensioni nuove solo dopo aver fatto logout e login.")
+    print(f"Dopo il login, se serve: gnome-extensions enable {HELPER_UUID}")
+
+
+def send(command):
+    """Manda un comando al Byte gia' avviato. Restituisce la risposta o None."""
+    from PySide6.QtNetwork import QLocalSocket
+    sock = QLocalSocket()
+    sock.connectToServer(SOCKET_NAME)
+    if not sock.waitForConnected(500):
+        return None
+    sock.write(command.encode() + b"\n")
+    sock.waitForBytesWritten(500)
+    sock.waitForReadyRead(1500)
+    return bytes(sock.readAll()).decode().strip()
+
+
+def serve(pet, app):
+    from PySide6.QtNetwork import QLocalServer
+    QLocalServer.removeServer(SOCKET_NAME)
+    server = QLocalServer(app)
+    server.listen(SOCKET_NAME)
+
+    def on_connection():
+        conn = server.nextPendingConnection()
+
+        def on_ready():
+            cmd = bytes(conn.readAll()).decode().strip()
+            if cmd == "quit":
+                conn.write(b"Ciao ciao!\n")
+                conn.flush()
+                app.quit()
+            else:
+                if cmd == "show":
+                    pet.stop_focus()
+                conn.write(pet.status_text().encode() + b"\n")
+            conn.flush()
+            conn.disconnectFromServer()
+
+        conn.readyRead.connect(on_ready)
+
+    server.newConnection.connect(on_connection)
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="byte-pet", description="Byte, il pinguino che vive sul desktop.")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--status", action="store_true", help="mostra cosa sta facendo Byte e perché")
+    group.add_argument("--show", action="store_true", help="interrompe la sessione di concentrazione")
+    group.add_argument("--quit", action="store_true", help="chiude Byte")
+    group.add_argument("--install-gnome-helper", action="store_true",
+                       help="installa l'estensione GNOME per vedere app e finestre")
+    args = parser.parse_args()
+
+    if args.install_gnome_helper:
+        install_gnome_helper()
+        return
+
+    # Su Wayland le finestre non possono posizionarsi da sole: usiamo XWayland.
+    # Coordinate native (senza scala di Qt): Byte si ridimensiona da solo sugli schermi HiDPI,
+    # cosi' le posizioni sono coerenti anche con piu' monitor.
+    if os.environ.get("WAYLAND_DISPLAY") and os.environ.get("DISPLAY"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
+    if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
+        print("Byte ha bisogno di XWayland (manca DISPLAY): senza, su Wayland non può muoversi.", file=sys.stderr)
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("Byte")
+
+    command = "status" if args.status else "show" if args.show else "quit" if args.quit else None
+    reply = send(command or "show")
+    if reply is not None:
+        print(reply if command != "show" and command else "Byte è già sveglio.\n" + reply)
+        return
+    if command:
+        print("Byte non è in esecuzione.")
+        return
+
+    from .pet import BytePet
+
+    app.setQuitOnLastWindowClosed(False)  # quando si nasconde non deve chiudersi
+    signal.signal(signal.SIGINT, lambda *_: app.quit())  # Ctrl+C dal terminale
+
+    pet = BytePet()
+    pet.show_everywhere()
+    server = serve(pet, app)  # noqa: F841 (deve restare vivo)
+    app.aboutToQuit.connect(pet.brain.save)
+    if pet.watcher:
+        app.aboutToQuit.connect(pet.watcher.shutdown)
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

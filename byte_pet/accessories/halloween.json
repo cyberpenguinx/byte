@@ -1,0 +1,22 @@
+{
+ "name": "Cappello da strega",
+ "slot": "head",
+ "anchor": [
+  5,
+  3
+ ],
+ "season": {
+  "from": "10-25",
+  "to": "11-01"
+ },
+ "palette": {
+  "K": "#1a1020",
+  "V": "#6a2fa0"
+ },
+ "grid": [
+  "....KK....",
+  "...KVVK...",
+  "..KVVVVK..",
+  "KKKKKKKKKK"
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "Berretto di Natale",
+ "slot": "head",
+ "anchor": [
+  4,
+  3
+ ],
+ "season": {
+  "from": "12-01",
+  "to": "01-06"
+ },
+ "palette": {
+  "R": "#d43b3b",
+  "W": "#f4f1e8"
+ },
+ "grid": [
+  "...WW...",
+  "..RRRR..",
+  ".RRRRRR.",
+  "WWWWWWWW"
+ ]
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.bytepet.Byte</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Byte</name>
+  <summary>A pixel art penguin that lives on your desktop</summary>
+  <summary xml:lang="it">Un pinguino in pixel art che vive sul tuo desktop</summary>
+  <description>
+    <p>
+      Byte walks along the bottom of your screens, climbs on windows, slides on his belly and naps when he is tired.
+      Every time you pet him he does more of what he was doing, so every Byte grows a different personality.
+    </p>
+    <p>
+      He stays out of the way: he hides during videos, fullscreen apps, games and Do Not Disturb, calms down
+      while you work, and only talks when you interact with him. Everything he learns stays on your computer.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.bytepet.Byte.desktop</launchable>
+  <developer id="io.github.bytepet">
+    <name>Byte contributors</name>
+  </developer>
+  <url type="homepage">https://github.com/cyberpenguinx/byte</url>
+  <url type="bugtracker">https://github.com/cyberpenguinx/byte/issues</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <releases>
+    <release version="0.3.0" date="2026-12-16">
+      <description>
+        <p>Multi-monitor, KDE support, seasonal outfits, new characters and a welcome when you come back.</p>
+      </description>
+    </release>
+  </releases>
+</component>

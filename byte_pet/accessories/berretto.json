@@ -1,0 +1,19 @@
+{
+ "name": "Berretto di lana",
+ "slot": "head",
+ "anchor": [
+  4,
+  3
+ ],
+ "palette": {
+  "B": "#3d7bd9",
+  "b": "#2a5aa8",
+  "W": "#f4f1e8"
+ },
+ "grid": [
+  "...WW...",
+  "..BBBB..",
+  ".BBBBBB.",
+  "bbbbbbbb"
+ ]
+}

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Byte
+GenericName=Desktop pet
+Comment=Un pinguino in pixel art che vive sul desktop e impara a conoscerti
+Comment[en]=A pixel art penguin that lives on your desktop and learns about you
+Exec=byte-pet
+Icon=io.github.bytepet.Byte
+Terminal=false
+Categories=Game;Amusement;
+Keywords=penguin;pet;pinguino;desktop;
+StartupNotify=false

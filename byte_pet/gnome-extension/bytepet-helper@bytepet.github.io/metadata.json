@@ -1,0 +1,7 @@
+{
+  "uuid": "bytepet-helper@bytepet.github.io",
+  "name": "Byte helper",
+  "description": "Tells the Byte desktop penguin which app is focused, whether it is fullscreen, where windows are and whether Do Not Disturb is on (app names and rectangles only: no titles, no contents).",
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "url": "https://github.com/"
+}

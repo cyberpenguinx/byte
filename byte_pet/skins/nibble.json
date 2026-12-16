@@ -1,0 +1,238 @@
+{
+ "name": "Nibble il gatto",
+ "author": "Byte",
+ "palette": {
+  "K": "#2a1f1a",
+  "F": "#e8913a",
+  "S": "#b8621f",
+  "W": "#fff3e0",
+  "E": "#2a1f1a",
+  "N": "#ff7b9c",
+  "G": "#8a5a2b",
+  "P": "#ffb3c1"
+ },
+ "frames": {
+  "idle": [
+   "....K....K......",
+   "...KFK..KFK.....",
+   "...KFFKKFFK.....",
+   "...KFFFFFFFK....",
+   "...KFEFFFEFK....",
+   "...KFFFNFFFK....",
+   "...KFWWWWWFK....",
+   "....KFFFFFK.....",
+   "...KFFSFFSFK....",
+   "...KFWWWWWFK....",
+   "K..KFWWWWWFK....",
+   "KF.KFWWWWWFK....",
+   ".KFKFFSFSFFK....",
+   "..KKFFFFFFFK....",
+   "...KKKKKKKKK....",
+   "....WW...WW....."
+  ],
+  "blink": [
+   "....K....K......",
+   "...KFK..KFK.....",
+   "...KFFKKFFK.....",
+   "...KFFFFFFFK....",
+   "...KFGFFFGFK....",
+   "...KFFFNFFFK....",
+   "...KFWWWWWFK....",
+   "....KFFFFFK.....",
+   "...KFFSFFSFK....",
+   "...KFWWWWWFK....",
+   "K..KFWWWWWFK....",
+   "KF.KFWWWWWFK....",
+   ".KFKFFSFSFFK....",
+   "..KKFFFFFFFK....",
+   "...KKKKKKKKK....",
+   "....WW...WW....."
+  ],
+  "walk1": [
+   "....K....K......",
+   "...KFK..KFK.....",
+   "...KFFKKFFK.....",
+   "...KFFFFFFFK....",
+   "...KFEFFFEFK....",
+   "...KFFFNFFFK....",
+   "...KFWWWWWFK....",
+   "....KFFFFFK.....",
+   "...KFFSFFSFK....",
+   "...KFWWWWWFK....",
+   "K..KFWWWWWFK....",
+   "KF.KFWWWWWFK....",
+   ".KFKFFSFSFFK....",
+   "..KKFFFFFFFK....",
+   "...KKKKKKKKK....",
+   "...WW....WW....."
+  ],
+  "walk2": [
+   "....K....K......",
+   "...KFK..KFK.....",
+   "...KFFKKFFK.....",
+   "...KFFFFFFFK....",
+   "...KFEFFFEFK....",
+   "...KFFFNFFFK....",
+   "...KFWWWWWFK....",
+   "....KFFFFFK.....",
+   "...KFFSFFSFK....",
+   "...KFWWWWWFK....",
+   "K..KFWWWWWFK....",
+   "KF.KFWWWWWFK....",
+   ".KFKFFSFSFFK....",
+   "..KKFFFFFFFK....",
+   "...KKKKKKKKK....",
+   ".....WW.WW......"
+  ],
+  "sleep": [
+   "....K....K......",
+   "...KFK..KFK.....",
+   "...KFFKKFFK.....",
+   "...KFFFFFFFK....",
+   "...KFGFFFGFK....",
+   "...KFFFNFFFK....",
+   "...KFWWWWWFK....",
+   "....KFFFFFK.....",
+   "...KFFSFFSFK....",
+   "...KFWWWWWFK....",
+   "K..KFWWWWWFK....",
+   "KF.KFWWWWWFK....",
+   ".KFKFFSFSFFK....",
+   "..KKFFFFFFFK....",
+   "...KKKKKKKKK....",
+   "....WW...WW....."
+  ],
+  "happy": [
+   "....K....K......",
+   "...KFK..KFK.....",
+   "...KFFKKFFK.....",
+   "...KFFFFFFFK....",
+   "...KFGFFFGFK....",
+   "...KPFFNFFPK....",
+   "...KFWWWWWFK....",
+   "....KFFFFFK.....",
+   "..WKFFSFFSFKW...",
+   "..KKFWWWWWFKK...",
+   "K..KFWWWWWFK....",
+   "KF.KFWWWWWFK....",
+   ".KFKFFSFSFFK....",
+   "..KKFFFFFFFK....",
+   "...KKKKKKKKK....",
+   "....WW...WW....."
+  ],
+  "dragged": [
+   "....K....K......",
+   "...KFK..KFK.....",
+   "...KFFKKFFK.....",
+   "...KFFFFFFFK....",
+   "...KFEFFFEFK....",
+   "...KFFFNFFFK....",
+   "...KFWWWWWFK....",
+   "....KFFFFFK.....",
+   "..WKFFSFFSFKW...",
+   "..KKFWWWWWFKK...",
+   "K..KFWWWWWFK....",
+   "KF.KFWWWWWFK....",
+   ".KFKFFSFSFFK....",
+   "..KKFFFFFFFK....",
+   "...KKKKKKKKK....",
+   ".....W...W......"
+  ],
+  "slide": [
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "...........K.K..",
+   "K.KKKKKKKKKFKFK.",
+   ".KFFSFFSFFKFEFNK",
+   "..KWWWWWWWKWWWK.",
+   "..KKKKKKKKKKKKK."
+  ],
+  "back1": [
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "...F..F.....K...",
+   "...W..W....KFK.K",
+   "..KKKKKKKKKFFFKF",
+   "KFKWWWWWWWKFGFGK",
+   ".KFWWWWWWWKFFNFK",
+   "..KFFSFFSFKFFFK.",
+   "..KKKKKKKKKKKKK."
+  ],
+  "back2": [
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "...F..F.....K...",
+   "...W..WKKK.KFK.K",
+   "..KKKKKWWWKFFFKF",
+   "KFKWWWWWWWKFGFGK",
+   ".KFWWWWWWWKFFNFK",
+   "..KFFSFFSFKFFFK.",
+   "..KKKKKKKKKKKKK."
+  ]
+ },
+ "anchors": {
+  "default": {
+   "head": [
+    7,
+    3
+   ],
+   "eyes": [
+    7,
+    4
+   ],
+   "neck": [
+    7,
+    8
+   ]
+  },
+  "slide": {
+   "head": [
+    12,
+    12
+   ]
+  },
+  "back1": {
+   "head": [
+    7,
+    10
+   ],
+   "mouth": [
+    14,
+    11
+   ]
+  },
+  "back2": {
+   "head": [
+    7,
+    10
+   ],
+   "mouth": [
+    14,
+    11
+   ]
+  }
+ }
+}

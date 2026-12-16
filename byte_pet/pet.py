@@ -1,0 +1,1093 @@
+"""La finestra trasparente in cui vive Byte."""
+
+import math
+import random
+import shutil
+import subprocess
+import sys
+import time
+
+from pathlib import Path
+
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPen, QRegion
+from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QMessageBox, QVBoxLayout, QWidget
+
+from . import accessories
+from .assistant import Assistant
+from .attention import LINES, Attention
+from .brain import ACTIONS, CALM_ACTIONS, Brain
+from .config import Config, _xdg, host_home_dir, in_flatpak
+from .desktop import DesktopWatcher
+from .llm import LocalLLM
+from .skins import effective_skin, list_skins, load_skin, skin_anchors
+from .sprites import SCALE, SIZE, load_sprites
+from .world import World
+
+FPS = 30
+DT = 1.0 / FPS
+
+AWAY_SECONDS = 5 * 60  # dopo quanti minuti senza mouse e tastiera sei "via"
+
+DURATIONS = {
+    "walk": (3, 8),
+    "idle": (2, 5),
+    "slide": (1.2, 2.2),
+    "wave": (1.5, 2.0),
+    "look": (2.5, 4),
+}
+
+HEART = [".KK.KK.", "KRRKRRK", "KRRRRRK", ".KRRRK.", "..KRK..", "...K..."]
+
+
+def ui_scale():
+    """4 su schermi normali, 8 su schermi HiDPI al 200%."""
+    screen = QGuiApplication.primaryScreen()
+    return SCALE * max(1, round(screen.logicalDotsPerInch() / 96)) if screen else SCALE
+
+
+def autostart_file():
+    if in_flatpak():
+        return host_home_dir(".config/autostart") / "io.github.bytepet.Byte.desktop"
+    return _xdg("XDG_CONFIG_HOME", ".config") / "autostart" / "byte-pet.desktop"
+
+
+ALARM_SOUNDS = ["/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga",
+                "/usr/share/sounds/freedesktop/stereo/complete.oga"]
+
+
+def play_alarm_sound():
+    sound = next((s for s in ALARM_SOUNDS if Path(s).exists()), None)
+    player = next((p for p in ("pw-play", "paplay", "canberra-gtk-play") if shutil.which(p)), None)
+    if not sound or not player:
+        return
+    args = [player, "-f", sound] if player == "canberra-gtk-play" else [player, sound]
+    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def desktop_notification(title, body):
+    """Notifica di sistema (quando Byte e' nascosto, per esempio durante un video)."""
+    if not shutil.which("gdbus"):
+        return
+    subprocess.Popen(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+                      "--object-path", "/org/freedesktop/Notifications",
+                      "--method", "org.freedesktop.Notifications.Notify",
+                      "Byte", "uint32 0", "alarm-symbolic", title, body, "@as []", "@a{sv} {}", "int32 -1"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+class AskBox(QWidget):
+    """Il fumetto in cui scrivi a Byte."""
+
+    def __init__(self, on_submit, k):
+        super().__init__(None, Qt.Popup | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.on_submit = on_submit
+        self.edit = QLineEdit(self)
+        self.edit.setPlaceholderText("Chiedimi qualcosa… (scrivi «aiuto»)")
+        self.edit.setMinimumWidth(int(320 * k))
+        self.edit.setStyleSheet(
+            f"QLineEdit {{ background: white; color: #1b1f3b; border: {max(2, int(2 * k))}px solid #1b1f3b;"
+            f" border-radius: {int(10 * k)}px; padding: {int(6 * k)}px {int(10 * k)}px; font-weight: bold; }}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.addWidget(self.edit)
+        self.edit.returnPressed.connect(self._submit)
+
+    def _submit(self):
+        text = self.edit.text().strip()
+        self.close()
+        if text:
+            self.on_submit(text)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.close()
+        else:
+            super().keyPressEvent(e)
+
+
+class _NoWatcher:
+    state = {"source": "none", "windows": [], "focus": None, "video": False, "video_app": None,
+             "video_named": False, "dnd": False, "idle": None, "locked": False, "media_playing": []}
+
+
+class BytePet(QWidget):
+    def __init__(self, brain=None, config=None, watch_desktop=True):
+        super().__init__()
+        self.setWindowTitle("Byte")
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+
+        self.cfg = config or Config()
+        self.brain = brain or Brain()
+
+        # dimensioni (tutto scala con gli schermi HiDPI)
+        self.px = ui_scale()
+        self.k = self.px / SCALE
+        self.S = SIZE * self.px
+        # finestra piccola (piu' leggera da spostare); si allarga solo per i fumetti lunghi
+        self.base_w = int(max(4 * self.S, 280 * self.k))
+        self.base_h = self.S + int(90 * self.k)
+        self.max_bubble_w = int(420 * self.k)
+        self._fit_key = None
+        self._set_window_size(self.base_w, self.base_h)
+        self.gravity = 1.1 * self.k
+
+        self.font = QFont()
+        self.font.setPointSize(10)
+        self.font.setBold(True)
+        self._apply_skin()
+
+        # mondo e attenzione
+        self.world = World(self._screen_rects(), top_margin=int(120 * self.k))
+        app = QGuiApplication.instance()
+        app.screenAdded.connect(self._screens_changed)
+        app.screenRemoved.connect(self._screens_changed)
+        self.watcher = DesktopWatcher(self._screen_rects, self) if watch_desktop else None
+        self.attention = Attention(self.cfg, self.watcher or _NoWatcher())
+        self.llm = LocalLLM(self.cfg)
+        self.llm.line_ready.connect(lambda line: self.say(line, 4, reply=True))
+        self.llm.status.connect(self._llm_status)
+        self.assistant = Assistant(self.cfg)
+        self.assistant.reply.connect(lambda text: self.say(text, self._read_time(text), reply=True))
+        self.assistant.alarm.connect(self.on_alarm)
+
+        # stato
+        screen = random.choice(self.world.screens)
+        self.fx = random.uniform(screen.left() + self.S, screen.right() - self.S)
+        self.fy = float(screen.bottom() + 1)
+        self.vx = self.vy = 0.0
+        self.airborne = False
+        self.dir = random.choice((-1, 1))
+        self.state = "idle"
+        self.state_left = 2.0
+        self.goal_x = None
+        self.travel_to = None
+        self.ticks = 0
+        self.bubble_text = ""
+        self.bubble_until = 0.0
+        self.hearts = []
+        self.sparkles = []
+        self._mask_key = None
+        self._press_pos = None
+        self._drag_offset = QPoint()
+        self._last_mode = "normal"
+        self._last_reason = ""
+        self._last_quiet_move = 0.0
+        self._was_hidden_for = None
+        self._dropped = False
+        self._away_since = None
+        self._hops = 0
+        self._sleep_tick = 0
+        self._alarm_text = None
+        self._pending_alarms = []
+        self._last_touch = 0.0
+        self._nap_checked = 0.0
+        self._pet_timer = QTimer(self)
+        self._pet_timer.setSingleShot(True)
+        self._pet_timer.timeout.connect(self.pet)
+        self._ask_box = None
+
+        self._place()
+        self.say(random.choice(["Ciao! Sono Byte.", "Eccomi!", "Pinguino pronto."]), 3)
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.step)
+        self.timer.start(int(1000 / FPS))
+
+    # ---------- avvio ----------
+    def _apply_skin(self):
+        """Indossa la skin scelta, o quella di stagione se e' il periodo giusto."""
+        sid = effective_skin(self.cfg)
+        try:
+            palette, frames = load_skin(sid)
+        except ValueError as e:
+            print(f"Byte: skin '{sid}' non valida: {e}", file=sys.stderr)
+            if sid == self.cfg["skin"]:
+                self.cfg["skin"] = "byte"
+            sid = "byte"
+            palette, frames = load_skin(sid)
+        self.worn_accessories = accessories.worn(self.cfg)
+        frames, palette = accessories.dress(frames, palette, skin_anchors(sid), self.worn_accessories)
+        self.sprites = load_sprites(self.px, palette, frames)
+        self.anchors = skin_anchors(sid)
+        self.palette = palette
+        self.worn_skin = sid
+        self._mask_key = None
+
+    def _screen_rects(self):
+        return [s.availableGeometry() for s in QGuiApplication.screens()]
+
+    def _screens_changed(self, *_):
+        self.world.set_screens(self._screen_rects())
+        if not self.world.inside(self.fx, self.fy):
+            self._respawn()
+
+    def show_everywhere(self):
+        """Mostra Byte e lo mette su tutti gli spazi di lavoro (X11/XWayland)."""
+        self.show()
+        if QGuiApplication.platformName() == "xcb" and shutil.which("xprop"):
+            subprocess.Popen(["xprop", "-id", str(int(self.winId())), "-f", "_NET_WM_DESKTOP", "32c",
+                              "-set", "_NET_WM_DESKTOP", "0xFFFFFFFF"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # ---------- utilita' ----------
+    def say(self, text, seconds=3.0, reply=False):
+        """reply=True: risponde a qualcosa che hai fatto tu. Le altre frasi sono spontanee."""
+        if not reply and (self.cfg["talk_only_when_touched"] or self.attention.mode != "normal"):
+            return
+        self.bubble_text = text
+        self.bubble_until = time.time() + seconds
+
+    def _set_window_size(self, w, h):
+        self.win_w, self.win_h = w, h
+        self.sprite_x = (w - self.S) // 2
+        self.sprite_y = h - self.S
+        self.resize(w, h)
+        self._mask_key = None
+
+    def _fit_window(self):
+        """Allarga la finestra solo quando serve per il fumetto, poi torna piccola."""
+        visible = self._bubble_visible()
+        key = (visible, self.bubble_text if visible else "")
+        if key == self._fit_key:
+            return
+        self._fit_key = key
+        w, h = self.base_w, self.base_h
+        if visible:
+            br = self._bubble_text_rect()
+            w = max(w, br.width() + int(20 * self.k) + 8)
+            h = max(h, self.S + br.height() + int(40 * self.k))
+        if (w, h) != (self.win_w, self.win_h):
+            self._set_window_size(w, h)
+            self._place()
+
+    def set_state(self, state, seconds):
+        if state == "sleep" and self.state != "sleep":
+            self._sleep_tick = self.ticks
+        self.state = state
+        self.state_left = seconds
+
+    def current_screen(self):
+        return self.world.screen_at(self.fx, self.fy - 1) or self.world.screens[0]
+
+    def _place(self):
+        self.move(int(self.fx - self.win_w / 2), int(self.fy - self.win_h))
+
+    def _respawn(self, screen=None, x=None, on_ground=False):
+        screen = screen or random.choice(self.world.screens)
+        self.fx = x if x is not None else random.uniform(screen.left() + self.S, screen.right() - self.S)
+        self.vx, self.vy = 0.0, 0.0
+        if on_ground:
+            self.fy = float(screen.bottom() + 1)
+            self.airborne = False
+            self.state = "idle"
+            self.state_left = 1.0
+        else:
+            self.fy = float(screen.top() + self.S)
+            self.airborne = True
+            self.state = "air"
+
+    @staticmethod
+    def _read_time(text):
+        return max(3.0, min(15.0, len(text) / 12))
+
+    # ---------- decisioni ----------
+    def next_state(self):
+        quiet = self.attention.mode == "quiet"
+        if self._alarm_text:
+            self._hops = 1
+            self._hop()
+            return
+        napping = self.attention.mode == "nap"
+        if self.state == "sleep" and (self.brain.energy < 95 or self._away_since is not None or napping):
+            self.state_left = 5
+            return
+        if napping:
+            self.set_state("sleep", 30)
+            return
+        if self.state == "sleep":
+            self.say("Ah, che bella dormita!", 3)
+        elif self.brain.should_sleep() or (quiet and random.random() < 0.3):
+            self.set_state("sleep", 30)
+            self.say("Zzz...", 2)
+            self.brain.on_nap()
+            return
+
+        self.goal_x = None
+        action = self.brain.choose_action(CALM_ACTIONS if quiet else ACTIONS)
+        if action == "climb" and not self._start_climb():
+            action = "walk"
+        if action == "travel" and not self._start_travel():
+            action = "walk"
+        if action in ("climb", "travel"):
+            return
+        lo, hi = DURATIONS[action]
+        self.set_state(action, random.uniform(lo, hi))
+        if action in ("walk", "slide") and random.random() < 0.4:
+            self.dir *= -1
+        if action == "wave":
+            self.say(random.choice(["Ehi!", "Ciao ciao!", "Guardami!"]), 2)
+
+    def _chatter(self):
+        """Una frase in risposta a una coccola: dall'IA locale, sull'app che usi o sull'umore."""
+        cat = self.attention.focused_category()
+        if self.llm.enabled:
+            traits = self.brain.mem["traits"]
+            mood = "assonnato" if self.brain.energy < 30 else ("affettuoso" if traits["affetto"] > 0.6 else "curioso")
+            self.llm.ask(mood, "ricevendo una coccola", self.attention.focused_app())
+        elif cat in LINES and random.random() < 0.4:
+            self.say(random.choice(LINES[cat]), 3, reply=True)
+        else:
+            self.say(random.choice(["Ihih!", "Ancora!", "<3", self.brain.mood_line()]), 3, reply=True)
+
+    def _start_climb(self):
+        options = self.world.climbable(self.fx, self.fy, self.S * 4, self.S * 3)
+        if not options:
+            return False
+        plat, tx = random.choice(options)
+        self._jump_to(tx, plat.y)
+        return True
+
+    def _jump_to(self, tx, ty):
+        g = self.gravity
+        extra = self.S * 0.4
+        vy0 = -math.sqrt(2 * g * (self.fy - ty + extra))
+        t_up = -vy0 / g
+        t_down = math.sqrt(2 * extra / g)
+        self.vx = (tx - self.fx) / (t_up + t_down)
+        self.vy = vy0
+        self.dir = 1 if tx >= self.fx else -1
+        self.airborne = True
+        self.set_state("air", 0)
+
+    def _start_travel(self, avoid=None, screen=None, x=None, on_ground=False):
+        if screen is None:
+            here = self.current_screen()
+            others = [s for s in self.world.other_screens(here) if s != avoid]
+            if not others:
+                return False
+            screen = random.choice(others)
+        self.travel_to = (screen, x, on_ground)
+        self._sparkle_burst()
+        self.set_state("poof", 0.45)
+        return True
+
+    def _sparkle_burst(self):
+        for _ in range(10):
+            a = random.uniform(0, 2 * math.pi)
+            sp = random.uniform(2, 5) * self.k
+            self.sparkles.append([self.win_w / 2, self.sprite_y + self.S / 2, math.cos(a) * sp, math.sin(a) * sp, 18])
+
+    # ---------- attenzione: farsi da parte ----------
+    def _check_attention(self):
+        if self.watcher:
+            self.world.set_windows(self.watcher.state["windows"])
+            self._check_presence()
+        prev, prev_reason = self._last_mode, self._last_reason
+        mode = self.attention.update()
+        if mode == "nap" and self._nap_must_hide():
+            mode = self.attention.mode = "hidden"
+        self._last_mode, self._last_reason = mode, self.attention.reason
+        if prev in ("nap", "hidden") and mode not in ("nap", "hidden") and "concentrazione" in prev_reason:
+            self._was_hidden_for = None
+            QTimer.singleShot(800, lambda: self.say("Pausa! Alzati, bevi un po' d'acqua.", 6, reply=True))
+
+        if mode == "hidden" and self.isVisible():
+            self._was_hidden_for = self.attention.reason
+            self.hide()
+            return
+        if mode != "hidden" and not self.isVisible():
+            self._reappear()
+            return
+        if mode == "quiet":
+            if prev != "quiet":
+                self.bubble_until = 0
+                if self.state in ("slide", "wave"):
+                    self.set_state("idle", 2)
+            self._move_out_of_the_way()
+        if mode == "nap":
+            if prev != "nap" and not self._alarm_text:
+                self.bubble_until = 0
+            self._go_nap()
+        elif prev == "nap" and self.state == "sleep":
+            self.set_state("idle", 2)  # hai finito (video chiuso, Non disturbare spento...): si sveglia
+
+    def _nap_must_hide(self):
+        """Un'app a schermo intero e nessun altro schermo libero: dormirebbe sopra il tuo video."""
+        f = self.watcher.state.get("focus") if self.watcher else None
+        if not f or not f.get("fullscreen"):
+            return False
+        return not [s for s in self.world.screens if s != f.get("monitor")]
+
+    # ---------- Non disturbare: pisolino in un angolo ----------
+    def nap_spot(self):
+        """Lo schermo e l'angolo in cui da' meno fastidio."""
+        focus = self.watcher.state.get("focus") if self.watcher else None
+        focus_mon = focus.get("monitor") if focus else None
+        screens = self.world.screens
+        free = [s for s in screens if s != focus_mon]
+        screen = (free or screens)[0] if free or screens else self.current_screen()
+        if self.current_screen() in free:
+            screen = self.current_screen()  # e' gia' su uno schermo libero: resta li'
+        margin = self.S * 0.7
+        if focus and screen == focus_mon:
+            # sullo stesso schermo della finestra attiva: dal lato opposto
+            left_side = focus["rect"].center().x() > screen.center().x()
+        else:
+            left_side = False
+        x = screen.left() + margin if left_side else screen.right() - margin
+        return screen, x
+
+    def _go_nap(self):
+        if self._alarm_text or self.state in ("air", "poof", "dragged"):
+            return
+        if time.time() - self._last_touch < 20:
+            return  # l'hai appena toccato: lascialo sveglio un attimo
+        if time.time() - self._nap_checked < 10 and self.state == "sleep":
+            return
+        self._nap_checked = time.time()
+        screen, x = self.nap_spot()
+        here = self.current_screen()
+        if here != screen or abs(self.fx - x) > self.S or self.fy != screen.bottom() + 1:
+            self._start_travel(screen=screen, x=x, on_ground=True)
+        elif self.state != "sleep":
+            self.dir = -1 if x > screen.center().x() else 1
+            self.set_state("sleep", 60)
+
+    # ---------- assistente ----------
+    def open_ask(self):
+        self._last_touch = time.time()
+        if self._alarm_text:
+            self.dismiss_alarm()
+        if self.state == "sleep":
+            self.set_state("idle", 3)
+        if self._ask_box is not None:
+            self._ask_box.close()
+        box = AskBox(self.ask, self.k)
+        box.adjustSize()
+        g = self.geometry()
+        box.move(g.x() + (self.win_w - box.width()) // 2, g.y() + self.sprite_y - box.height() - int(16 * self.k))
+        box.destroyed.connect(lambda *_: setattr(self, "_ask_box", None))
+        self._ask_box = box
+        box.show()
+        box.activateWindow()
+        box.edit.setFocus()
+
+    def ask(self, text):
+        self._last_touch = time.time()
+        answer = self.assistant.handle(text)
+        if answer is None:
+            self.say("Ci penso...", 20, reply=True)
+        else:
+            self.say(answer, self._read_time(answer), reply=True)
+            self.set_state("happy", 1.0)
+
+    def on_alarm(self, text):
+        if self.cfg.get("timer_sound", True):
+            play_alarm_sound()
+        if not self.isVisible():
+            desktop_notification("Byte", text)
+            self._pending_alarms.append(text)
+            return
+        self._ring(text)
+
+    def _ring(self, text):
+        self._alarm_text = text
+        self.bubble_text, self.bubble_until = text, time.time() + 600
+        if self.attention.mode == "nap" or self.state in ("air", "poof", "dragged"):
+            self.set_state("alarm", 0.5)
+            return
+        # corre sullo schermo dove stai lavorando
+        focus_mon = self.attention.focused_monitor()
+        if focus_mon is not None and focus_mon != self.current_screen():
+            self._start_travel(screen=focus_mon, x=focus_mon.center().x(), on_ground=True)
+        else:
+            self.set_state("alarm", 0.5)
+
+    def dismiss_alarm(self):
+        self._alarm_text = None
+        self._hops = 0
+        self.say("Ok!", 1.5, reply=True)
+        if self._pending_alarms:
+            QTimer.singleShot(1800, lambda: self._ring(self._pending_alarms.pop(0)) if self._pending_alarms else None)
+
+    # ---------- ti accorgi quando torno? ----------
+    def _check_presence(self):
+        st = self.watcher.state
+        idle, locked = st.get("idle"), st.get("locked")
+        if idle is None and not locked:
+            return
+        now = time.time()
+        away = locked or (idle is not None and idle >= AWAY_SECONDS)
+        if away and self._away_since is None:
+            self._away_since = now - (idle or 0)
+            if self.isVisible() and self.state not in ("air", "poof", "dragged"):
+                self.set_state("sleep", 60)  # ti aspetta dormendo
+        elif not away and self._away_since is not None and (idle is None or idle < 3):
+            minutes = (now - self._away_since) / 60
+            self._away_since = None
+            self.brain.on_return(minutes)
+            if self.isVisible() and self.attention.mode != "nap":
+                self.welcome(minutes)
+
+    def welcome(self, minutes):
+        """Sei tornato! Si sveglia e salta di gioia (senza parlare)."""
+        if self.state in ("air", "poof", "dragged"):
+            return
+        here = self.current_screen()
+        self.dir = 1 if here.center().x() > self.fx else -1
+        self._hops = 1 if minutes < 30 else 3
+        self._hop()
+
+    def _hop(self):
+        self.hearts.append([self.sprite_x + random.randint(0, int(40 * self.k)), self.sprite_y - int(10 * self.k), 40])
+        tx = self.fx + self.dir * self.S * 0.25
+        if not self.world.support(tx, self.fy):
+            tx = self.fx
+        self._jump_to(tx, self.fy)
+
+    def _reappear(self):
+        was = self._was_hidden_for or ""
+        self._was_hidden_for = None
+        # se possibile riappare lontano dalla finestra su cui lavori
+        focus_mon = self.attention.focused_monitor()
+        choices = [s for s in self.world.screens if s != focus_mon] or self.world.screens
+        if self.attention.mode == "nap":
+            screen, x = self.nap_spot()
+            self._respawn(screen, x, on_ground=True)
+            self.set_state("sleep", 60)
+        else:
+            self._respawn(random.choice(choices))
+        self.show_everywhere()
+        if self._pending_alarms:
+            QTimer.singleShot(1500, lambda: self._ring(self._pending_alarms.pop(0)) if self._pending_alarms else None)
+        if "concentrazione" in was:
+            self.say("Pausa! Alzati, bevi un po' d'acqua.", 6)
+
+    def _move_out_of_the_way(self):
+        """In modalita' tranquilla Byte non sta vicino a quello che stai facendo."""
+        if time.time() - self._last_quiet_move < 10 or self.state in ("air", "poof", "dragged"):
+            return
+        self._last_quiet_move = time.time()
+        focus = self.watcher.state.get("focus") if self.watcher else None
+        if not focus:
+            return
+        here = self.current_screen()
+        focus_mon = focus.get("monitor")
+        if focus_mon is not None and focus_mon == here and len(self.world.screens) > 1:
+            self._start_travel(avoid=focus_mon)
+            return
+        if focus["rect"].intersects(self.geometry()):
+            # va nell'angolo piu' lontano dalla finestra attiva
+            fr = focus["rect"]
+            self.goal_x = here.left() + self.S if fr.center().x() > here.center().x() else here.right() - self.S
+            self.dir = 1 if self.goal_x > self.fx else -1
+            self.set_state("walk", 20)
+
+    def _every_minute(self):
+        if effective_skin(self.cfg) != self.worn_skin or accessories.worn(self.cfg) != self.worn_accessories:
+            self._apply_skin()  # e' arrivato (o finito) Natale
+        app = self.attention.focused_app()
+        if app:
+            self.brain.on_app_minute(app)
+        if self.attention.break_due() and self.attention.mode != "hidden":
+            mins = int(self.attention.work_minutes())
+            self.say(f"Lavori da {mins} minuti: facciamo una pausa?", 6)
+        self.brain.save()
+
+    # ---------- ciclo principale ----------
+    def step(self):
+        self.ticks += 1
+        if self.ticks % FPS == 1:
+            self._check_attention()
+        if self.ticks % (FPS * 60) == 0:
+            self._every_minute()
+        if not self.isVisible():
+            self.brain.tick(DT, True)  # mentre e' nascosto si riposa
+            return
+
+        self.brain.tick(DT, self.state == "sleep")
+        quiet = self.attention.mode == "quiet"
+
+        if self.state == "dragged":
+            pass
+        elif self.state == "poof":
+            self.state_left -= DT
+            if self.state_left <= 0 and self.travel_to is not None:
+                screen, x, on_ground = self.travel_to
+                self._respawn(screen, x, on_ground)
+                self.travel_to = None
+                if on_ground and self._alarm_text:
+                    self.set_state("alarm", 0.5)
+                elif on_ground and self.attention.mode == "nap":
+                    self.set_state("sleep", 60)
+                self._sparkle_burst()
+                self.say(random.choice(["Tadaa!", "Eccomi qui!", "Schermo nuovo!"]), 2)
+        elif self.airborne:
+            self._fly()
+        else:
+            self._walk(quiet)
+
+        for h in self.hearts:
+            h[1] -= 1.2 * self.k
+            h[2] -= 1
+        self.hearts = [h for h in self.hearts if h[2] > 0]
+        for s in self.sparkles:
+            s[0] += s[2]
+            s[1] += s[3]
+            s[4] -= 1
+        self.sparkles = [s for s in self.sparkles if s[4] > 0]
+
+        self._fit_window()
+        self._place()
+        self._update_mask()
+        self.update()
+
+    def _walk(self, quiet):
+        speed = {"walk": 1.6, "slide": 5.0}.get(self.state, 0.0) * self.k * (0.5 if quiet else 1.0)
+        if self.goal_x is not None and self.state == "walk":
+            self.dir = 1 if self.goal_x > self.fx else -1
+            if abs(self.goal_x - self.fx) < speed + 1:
+                self.goal_x = None
+                self.set_state("sleep" if quiet else "idle", 30 if quiet else 2)
+                speed = 0
+        if speed:
+            nx = self.fx + self.dir * speed
+            if not self.world.inside(nx, self.fy):
+                self.dir *= -1          # bordo del desktop: si gira
+                self.goal_x = None
+            else:
+                self.fx = nx
+        elif self.state == "look" and self.ticks % 25 == 0:
+            self.dir *= -1
+        if self.world.support(self.fx, self.fy) is None:
+            # oltre il bordo di una finestra, o su uno schermo piu' in basso: cade
+            self.airborne = True
+            self.vx = self.dir * speed * 0.6
+            self.vy = 0.0
+            self.set_state("air", 0)
+            return
+        self.state_left -= DT
+        if self.state_left <= 0:
+            self.next_state()
+
+    def _fly(self):
+        self.vy += self.gravity
+        nx, ny = self.fx + self.vx, self.fy + self.vy
+        if not self.world.inside(nx, min(ny, self.fy)):
+            nx, self.vx = self.fx, 0.0
+        land = self.world.landing(nx, self.fy, ny) if self.vy > 0 else None
+        if land:
+            hard = self.vy > 25 * self.k
+            self.fx, self.fy = nx, float(land.y)
+            self.vx = self.vy = 0.0
+            self.airborne = False
+            dropped, self._dropped = self._dropped, False
+            if hard:
+                self.say(random.choice(["Ahi!", "Atterraggio perfetto.", "Uff!"]), 2, reply=dropped)
+            elif land.kind == "window":
+                self.say(random.choice(["Che vista da quassù!", "Sopra la finestra!", "Hop!"]), 2, reply=dropped)
+            self.set_state("idle", 1.5)
+            if self._hops > 0:
+                self._hops -= 1
+                if self._hops > 0:
+                    self._hop()
+                elif self._alarm_text:
+                    self.set_state("alarm", 2.0)
+                    self.bubble_text, self.bubble_until = self._alarm_text, time.time() + 600
+                else:
+                    self.set_state("wave", 1.5)
+            return
+        self.fx, self.fy = nx, ny
+        lowest = max(s.bottom() for s in self.world.screens)
+        if self.fy > lowest + self.S * 3:
+            self._respawn()
+
+    def current_frame(self):
+        s, t = self.state, self.ticks
+        if s == "walk":
+            return "walk1" if (t // 6) % 2 else "walk2"
+        if s == "sleep":
+            slept = t - self._sleep_tick
+            if slept < FPS:  # prima si appisola in piedi, poi si sdraia
+                return "sleep"
+            return "back2" if (slept // 40) % 2 else "back1"  # respira
+        if s in ("slide", "dragged"):
+            return s
+        if s == "air":
+            return "happy" if self.vy < 0 else "dragged"
+        if s in ("happy", "poof"):
+            return "happy"
+        if s in ("wave", "alarm"):
+            return "happy" if (t // 8) % 2 else "idle"
+        return "blink" if t % 100 < 5 else "idle"
+
+    # ---------- disegno ----------
+    def _bubble_flags(self):
+        multiline = "\n" in self.bubble_text
+        return (Qt.AlignLeft | Qt.AlignVCenter if multiline else Qt.AlignCenter) | Qt.TextWordWrap
+
+    def _bubble_text_rect(self):
+        fm = QFontMetrics(self.font)
+        max_text_w = self.max_bubble_w - 8 - int(20 * self.k)
+        return fm.boundingRect(QRect(0, 0, max_text_w, 10000), self._bubble_flags(), self.bubble_text)
+
+    def _bubble_rect(self):
+        pad = int(20 * self.k)
+        br = self._bubble_text_rect()
+        w = min(br.width() + pad, self.win_w - 4)
+        h = min(br.height(), self.sprite_y - int(30 * self.k)) + int(12 * self.k)
+        return QRect((self.win_w - w) // 2, self.sprite_y - h - int(14 * self.k), w, h)
+
+    def _bubble_visible(self):
+        return bool(self.bubble_text) and time.time() < self.bubble_until
+
+    def _update_mask(self):
+        """Solo i pixel di Byte (e del fumetto) catturano il mouse."""
+        frame = self.current_frame()
+        effects = self.state in ("sleep", "poof", "slide") or bool(self.hearts) or bool(self.sparkles)
+        bubble = self._bubble_visible()
+        key = (frame, self.dir, effects, bubble, self.bubble_text)
+        if key == self._mask_key:
+            return
+        self._mask_key = key
+        pix = self.sprites[(frame, self.dir)]
+        region = QRegion(pix.mask()).translated(self.sprite_x, self.sprite_y)
+        if bubble:
+            region = region.united(QRegion(self._bubble_rect().adjusted(-2, -2, 2, int(12 * self.k))))
+        if effects:
+            region = region.united(QRegion(0, 0, self.win_w, self.sprite_y + self.S // 2))
+            region = region.united(QRegion(self.sprite_x - self.S // 2, self.sprite_y, 2 * self.S, self.S))
+        self.setMask(region)
+
+    def _mouth(self):
+        mx, my = self.anchors.get("back1", {}).get("mouth", [13, 8])
+        x = (mx + 0.5) * self.px
+        if self.dir < 0:
+            x = self.S - x
+        return self.sprite_x + x, self.sprite_y + my * self.px
+
+    def _draw_snore_bubble(self, p):
+        """La bollicina che si gonfia dal becco e scoppia."""
+        cycle = 110
+        t = (self.ticks - self._sleep_tick - FPS) % cycle
+        mx, my = self._mouth()
+        unit = self.px
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if t < 80:  # si gonfia (e respira un po')
+            r = unit * (0.6 + 3.4 * (t / 80) ** 0.8)
+            r *= 1 + 0.04 * math.sin(t / 4)
+            cx, cy = mx + self.dir * r * 0.35, my - r * 0.9
+            p.setPen(QPen(QColor(120, 170, 215, 230), max(2, int(self.k * 1.5))))
+            p.setBrush(QColor(200, 230, 255, 110))
+            p.drawEllipse(QPointF(cx, cy), r, r)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 220))
+            p.drawEllipse(QPointF(cx - r * 0.35, cy - r * 0.35), r * 0.22, r * 0.22)
+        elif t < 92:  # pop!
+            f = (t - 80) / 12
+            r = unit * 4
+            cx, cy = mx + self.dir * r * 0.35, my - r * 0.9
+            c = QColor(120, 170, 215)
+            c.setAlpha(int(255 * (1 - f)))
+            p.setPen(QPen(c, max(2, int(self.k * 1.5))))
+            for i in range(8):
+                a = i * math.pi / 4
+                d0, d1 = r * (0.7 + 0.6 * f), r * (1.0 + 0.8 * f)
+                p.drawLine(QPointF(cx + math.cos(a) * d0, cy + math.sin(a) * d0),
+                           QPointF(cx + math.cos(a) * d1, cy + math.sin(a) * d1))
+        p.restore()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        k, S = self.k, self.S
+        pix = self.sprites[(self.current_frame(), self.dir)]
+        if self.state == "poof":
+            # si rimpicciolisce e sparisce
+            f = max(0.05, self.state_left / 0.45)
+            size = int(S * f)
+            p.drawPixmap(QRect(self.sprite_x + (S - size) // 2, self.sprite_y + S - size, size, size), pix)
+        else:
+            bob = -int(2 * k) if self.state == "walk" and (self.ticks // 6) % 2 else 0
+            p.drawPixmap(self.sprite_x, self.sprite_y + bob, pix)
+
+        if self.state == "slide":
+            p.setPen(QPen(QColor("#9fb4d8"), int(3 * k)))
+            tail = self.sprite_x + (0 if self.dir > 0 else S)
+            for i, dy in enumerate((-14, -6, 2)):
+                x0 = tail - self.dir * int((6 + i * 4) * k)
+                y0 = self.sprite_y + S + int((dy - 8) * k)
+                p.drawLine(x0, y0, x0 - self.dir * int(14 * k), y0)
+
+        if self.state == "sleep" and self.current_frame().startswith("back"):
+            self._draw_snore_bubble(p)
+        elif self.state == "sleep":
+            p.setFont(self.font)
+            p.setPen(QColor(self.palette.get("B", "#22232b")))
+            for i in range(3):
+                phase = (self.ticks + i * 30) % 90
+                zx = self.sprite_x + S - int(10 * k) + int((phase // 6 + i * 6) * k)
+                zy = self.sprite_y + int((4 - phase // 2) * k)
+                p.drawText(zx, zy, "z" if i < 2 else "Z")
+
+        for sx, sy, _vx, _vy, life in self.sparkles:
+            c = QColor("#ffd34d")
+            c.setAlpha(min(255, life * 20))
+            d = int(4 * k)
+            p.fillRect(int(sx), int(sy), d, d, c)
+
+        if self._bubble_visible():
+            r = self._bubble_rect()
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor("#1b1f3b"), max(2, int(2 * k))))
+            p.setBrush(QColor("#ffffff"))
+            p.drawRoundedRect(r, 8 * k, 8 * k)
+            cx = self.win_w // 2
+            t = int(6 * k)
+            p.drawPolygon([QPoint(cx - t, r.bottom()), QPoint(cx + t, r.bottom()),
+                           QPoint(cx, r.bottom() + int(10 * k))])
+            p.setPen(Qt.NoPen)
+            p.drawRect(cx - t + 1, r.bottom() - int(2 * k), 2 * t - 2, int(3 * k))
+            p.setPen(QColor("#1b1f3b"))
+            p.setFont(self.font)
+            p.drawText(r.adjusted(int(10 * k), 0, -int(10 * k), 0), self._bubble_flags(), self.bubble_text)
+
+        hp = int(3 * k)
+        for hx, hy, _life in self.hearts:
+            for ry, row in enumerate(HEART):
+                for rx, ch in enumerate(row):
+                    if ch != ".":
+                        p.fillRect(int(hx) + rx * hp, int(hy) + ry * hp, hp, hp,
+                                   QColor("#1b1f3b" if ch == "K" else "#e2463f"))
+        p.end()
+
+    # ---------- mouse ----------
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._press_pos = e.globalPosition().toPoint()
+            self._drag_offset = self._press_pos - QPoint(int(self.fx), int(self.fy))
+
+    def mouseMoveEvent(self, e):
+        if self._press_pos is None:
+            return
+        pos = e.globalPosition().toPoint()
+        if self.state != "dragged" and (pos - self._press_pos).manhattanLength() > 5:
+            self.brain.on_drag()
+            self.airborne = False
+            self.goal_x = None
+            self.set_state("dragged", 0)
+            self.say(random.choice(["Ehi! Dove mi porti?", "Wiii!", "Mettimi giù!"]), 2, reply=True)
+        if self.state == "dragged":
+            feet = pos - self._drag_offset
+            if self.world.inside(feet.x(), feet.y()):
+                self.fx, self.fy = float(feet.x()), float(feet.y())
+                self._fit_window()
+                self._place()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton or self._press_pos is None:
+            return
+        self._press_pos = None
+        self._last_touch = time.time()
+        if self.state == "dragged":
+            self._dropped = True
+            self.airborne = True
+            self.vx = self.vy = 0.0
+            self.set_state("air", 0)
+        elif self._alarm_text:
+            self.dismiss_alarm()
+        else:
+            # aspetta un attimo: se arriva il secondo click e' un doppio click
+            self._pet_timer.start(QApplication.doubleClickInterval())
+
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._pet_timer.stop()
+            self._press_pos = None
+            self.open_ask()
+
+    def pet(self):
+        self._last_touch = time.time()
+        if self._alarm_text:
+            self.dismiss_alarm()
+            return
+        if self.state == "sleep":
+            self.set_state("idle", 2)
+            self.say("Mmh? Ah, ciao!", 2, reply=True)
+            return
+        if self.state in ("air", "poof"):
+            return
+        self.brain.on_pet()
+        self.set_state("happy", 1.5)
+        self.hearts.append([self.sprite_x + random.randint(int(10 * self.k), int(40 * self.k)),
+                            self.sprite_y - int(10 * self.k), 40])
+        if random.random() < 0.35:
+            self._chatter()
+
+    # ---------- menu ----------
+    def contextMenuEvent(self, e):
+        menu = QMenu(self)
+        menu.addAction("Chiedi a Byte… (doppio click)", self.open_ask)
+        menu.addAction("Accarezza", self.pet)
+        menu.addAction("Fai un pisolino", lambda: (self.set_state("sleep", 30), self.say("Zzz...", 2, reply=True)))
+        if len(self.world.screens) > 1:
+            menu.addAction("Vai su un altro schermo", self._start_travel)
+
+        focus = menu.addMenu("Concentrazione")
+        for mins in (25, 50, 90):
+            focus.addAction(f"{mins} minuti (dormo in un angolo e ti chiamo per la pausa)", lambda m=mins: self.start_focus(m))
+
+        skins = menu.addMenu("Skin")
+        group = QActionGroup(skins)
+        for sid, name in list_skins().items():
+            a = QAction(name, skins, checkable=True, checked=(sid == self.cfg["skin"]))
+            a.triggered.connect(lambda _=False, s=sid: self.set_skin(s))
+            group.addAction(a)
+            skins.addAction(a)
+
+        acc_menu = menu.addMenu("Accessori")
+        choices = self.cfg.setdefault("accessories", {})
+        for slot, slot_name in accessories.SLOTS.items():
+            sub = acc_menu.addMenu(slot_name)
+            grp = QActionGroup(sub)
+            current = choices.get(slot)
+            items = [(None, "Automatico (vestiti di stagione)"), ("none", "Niente")]
+            items += list(accessories.available(slot).items())
+            for aid, name in items:
+                act = QAction(name, sub, checkable=True, checked=(aid == current))
+                act.triggered.connect(lambda _=False, s=slot, a=aid: self.set_accessory(s, a))
+                grp.addAction(act)
+                sub.addAction(act)
+
+        opts = menu.addMenu("Impostazioni")
+        for key, label in (("hide_on_video", "Fatti da parte durante i video"),
+                           ("hide_on_fullscreen", "Fatti da parte con le app a schermo intero"),
+                           ("hide_on_dnd", "Fatti da parte con «Non disturbare»"),
+                           ("quiet_while_working", "Fatti da parte mentre lavoro"),
+                           ("nap_instead_of_hiding", "Quando ti fai da parte, dormi in un angolo (se no sparisci)"),
+                           ("talk_only_when_touched", "Parla solo quando interagisco con te"),
+                           ("seasonal_skins", "Vestiti di stagione (Natale, Halloween)"),
+                           ("timer_sound", "Suono quando scade un timer")):
+            a = QAction(label, opts, checkable=True, checked=bool(self.cfg[key]))
+            a.triggered.connect(lambda on, k=key: self._set_option(k, on))
+            opts.addAction(a)
+        opts.addSeparator()
+        a = QAction("Frasi con IA locale (Ollama)", opts, checkable=True, checked=self.llm.enabled)
+        a.triggered.connect(self._toggle_llm)
+        opts.addAction(a)
+        a = QAction("Avvia all'accesso", opts, checkable=True, checked=autostart_file().exists())
+        a.triggered.connect(self._toggle_autostart)
+        opts.addAction(a)
+
+        menu.addSeparator()
+        menu.addAction("Cosa ricordi?", self.show_memory)
+        menu.addAction("Cosa vedi?", self.show_status)
+        menu.addAction("Dimentica tutto", self.forget)
+        menu.addSeparator()
+        menu.addAction("Esci", QGuiApplication.instance().quit)
+        menu.exec(e.globalPos())
+
+    def start_focus(self, minutes):
+        self.attention.start_focus_session(minutes)
+        self.say(f"Ci vediamo tra {minutes} minuti. Buon lavoro!", 2, reply=True)
+        QTimer.singleShot(1500, self._check_attention)
+
+    def stop_focus(self):
+        self.attention.stop_focus_session()
+        self._check_attention()
+
+    def set_skin(self, skin_id):
+        self.cfg["skin"] = skin_id
+        self._apply_skin()
+        self.cfg.save()
+        self.say("Come sto?", 2, reply=True)
+
+    def set_accessory(self, slot, aid):
+        self.cfg.setdefault("accessories", {})[slot] = aid
+        self.cfg.save()
+        self._apply_skin()
+        self.say("Come sto?", 2, reply=True)
+
+    def _set_option(self, key, on):
+        self.cfg[key] = on
+        self.cfg.save()
+        if key == "seasonal_skins":
+            self._apply_skin()
+
+    def _toggle_llm(self, on):
+        self.cfg["llm"]["enabled"] = on
+        self.cfg.save()
+        if on:
+            self.say("Vediamo se Ollama c'è...", 2, reply=True)
+            self.llm.check()
+
+    def _llm_status(self, msg):
+        if msg == "ok":
+            self.say("Ho un cervello nuovo!", 3, reply=True)
+        else:
+            self.cfg["llm"]["enabled"] = False
+            self.cfg.save()
+            QMessageBox.information(self, "IA locale", msg + "\n\nPer ora uso le mie frasi solite.")
+
+    def _toggle_autostart(self, on):
+        f = autostart_file()
+        if on:
+            exe = shutil.which("byte-pet")
+            if in_flatpak():
+                cmd = "flatpak run io.github.bytepet.Byte"
+            else:
+                cmd = exe if exe else f"{sys.executable} -m byte_pet"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("[Desktop Entry]\nType=Application\nName=Byte\n"
+                         "Comment=Il pinguino che vive sul desktop\n"
+                         f"Exec={cmd}\nX-GNOME-Autostart-enabled=true\n")
+            self.say("Ci vediamo domattina!", 2, reply=True)
+        elif f.exists():
+            f.unlink()
+
+    def status_text(self):
+        st = self.watcher.state if self.watcher else _NoWatcher.state
+        src = {"gnome-helper": "estensione GNOME «Byte helper»", "kwin": "script KWin (KDE)", "x11": "X11",
+               "none": "nessuna (installa l'estensione: byte-pet --install-gnome-helper)"}[st["source"]]
+        mode = {"normal": "libero", "quiet": "tranquillo", "hidden": "nascosto",
+                "nap": "dorme in un angolo"}[self.attention.mode]
+        lines = [
+            f"Modalità: {mode}" + (f" ({self.attention.reason})" if self.attention.reason else ""),
+            f"Schermi: {len(self.world.screens)}",
+            f"Come vedo le finestre: {src}",
+            f"App in primo piano: {self.attention.focused_app() or 'non lo so'}",
+            "Sta suonando: " + (", ".join(p.split()[0] for p in st.get("media_playing", [])) or "niente"),
+            f"Non disturbare: {'sì' if st.get('dnd') else 'no'}",
+            f"Lavoro continuo: {int(self.attention.work_minutes())} min",
+            "Ci sei: " + ("non lo so" if st.get("idle") is None and not st.get("locked") else
+                          f"no, da {int((time.time() - self._away_since) // 60)} min" if self._away_since else "sì"),
+            f"Skin: {self.worn_skin}" + (" (di stagione)" if self.worn_skin != self.cfg["skin"] else ""),
+            "Accessori: " + (", ".join(self.worn_accessories.values()) or "nessuno"),
+            f"Timer e promemoria attivi: {len(self.assistant.pending())}",
+        ]
+        left = self.attention.focus_session_left()
+        if left:
+            lines.append(f"Concentrazione: mancano {int(left // 60)} min")
+        return "\n".join(lines)
+
+    def show_status(self):
+        QMessageBox.information(self, "Cosa vede Byte", self.status_text())
+
+    def show_memory(self):
+        QMessageBox.information(self, "Il diario di Byte", self.brain.summary())
+
+    def forget(self):
+        ok = QMessageBox.question(self, "Dimentica tutto",
+                                  "Byte dimenticherà tutto quello che ha imparato. Sicuro?")
+        if ok == QMessageBox.Yes:
+            self.brain.forget()
+            self.say("Chi sei? Piacere, Byte!", 3, reply=True)
+
+    def closeEvent(self, e):
+        self.brain.save()
+        super().closeEvent(e)

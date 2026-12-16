@@ -1,0 +1,239 @@
+{
+ "name": "Bit il robottino",
+ "author": "Byte",
+ "palette": {
+  "K": "#1d2430",
+  "M": "#9aa7b8",
+  "L": "#d6dde6",
+  "C": "#1f3b4d",
+  "Y": "#5ff2c8",
+  "A": "#ff5d5d",
+  "D": "#5b6676",
+  "G": "#2f6f68",
+  "P": "#ff8fc8"
+ },
+ "frames": {
+  "idle": [
+   ".......A........",
+   ".......K........",
+   "....KKKKKKKK....",
+   "....KMMMMMMK....",
+   "....KMCCCCMK....",
+   "....KMCYCYMK....",
+   "....KMCCCCMK....",
+   "....KMMMMMMK....",
+   ".....KKKKKK.....",
+   "...KKMMMMMMKK...",
+   "..KDKMLLLLMKDK..",
+   "..KDKMLAALMKDK..",
+   "...KKMLLLLMKK...",
+   "....KMMMMMMK....",
+   "....KKKKKKKK....",
+   "....DD....DD...."
+  ],
+  "blink": [
+   ".......A........",
+   ".......K........",
+   "....KKKKKKKK....",
+   "....KMMMMMMK....",
+   "....KMCCCCMK....",
+   "....KMCCCCMK....",
+   "....KMCGCGMK....",
+   "....KMMMMMMK....",
+   ".....KKKKKK.....",
+   "...KKMMMMMMKK...",
+   "..KDKMLLLLMKDK..",
+   "..KDKMLAALMKDK..",
+   "...KKMLLLLMKK...",
+   "....KMMMMMMK....",
+   "....KKKKKKKK....",
+   "....DD....DD...."
+  ],
+  "walk1": [
+   ".......A........",
+   ".......K........",
+   "....KKKKKKKK....",
+   "....KMMMMMMK....",
+   "....KMCCCCMK....",
+   "....KMCYCYMK....",
+   "....KMCCCCMK....",
+   "....KMMMMMMK....",
+   ".....KKKKKK.....",
+   "...KKMMMMMMKK...",
+   "..KDKMLLLLMKDK..",
+   "..KDKMLAALMKDK..",
+   "...KKMLLLLMKK...",
+   "....KMMMMMMK....",
+   "....KKKKKKKK....",
+   "...DD......DD..."
+  ],
+  "walk2": [
+   ".......A........",
+   ".......K........",
+   "....KKKKKKKK....",
+   "....KMMMMMMK....",
+   "....KMCCCCMK....",
+   "....KMCYCYMK....",
+   "....KMCCCCMK....",
+   "....KMMMMMMK....",
+   ".....KKKKKK.....",
+   "...KKMMMMMMKK...",
+   "..KDKMLLLLMKDK..",
+   "..KDKMLAALMKDK..",
+   "...KKMLLLLMKK...",
+   "....KMMMMMMK....",
+   "....KKKKKKKK....",
+   ".....DD..DD....."
+  ],
+  "sleep": [
+   ".......A........",
+   ".......K........",
+   "....KKKKKKKK....",
+   "....KMMMMMMK....",
+   "....KMCCCCMK....",
+   "....KMCCCCMK....",
+   "....KMCGCGMK....",
+   "....KMMMMMMK....",
+   ".....KKKKKK.....",
+   "...KKMMMMMMKK...",
+   "..KDKMLLLLMKDK..",
+   "..KDKMLAALMKDK..",
+   "...KKMLLLLMKK...",
+   "....KMMMMMMK....",
+   "....KKKKKKKK....",
+   "....DD....DD...."
+  ],
+  "happy": [
+   ".......A........",
+   ".......K........",
+   "....KKKKKKKK....",
+   "....KMMMMMMK....",
+   "....KMCCCCMK....",
+   "....KMCPCPMK....",
+   "....KMCCCCMK....",
+   "....KMMMMMMK....",
+   "..KD.KKKKKK.DK..",
+   "..KDKMMMMMMKDK..",
+   "....KMLLLLMK....",
+   "....KMLAALMK....",
+   "....KMLLLLMK....",
+   "....KMMMMMMK....",
+   "....KKKKKKKK....",
+   "....DD....DD...."
+  ],
+  "dragged": [
+   ".......A........",
+   ".......K........",
+   "....KKKKKKKK....",
+   "....KMMMMMMK....",
+   "....KMCCCCMK....",
+   "....KMCYCYMK....",
+   "....KMCCCCMK....",
+   "....KMMMMMMK....",
+   "..KD.KKKKKK.DK..",
+   "..KDKMMMMMMKDK..",
+   "....KMLLLLMK....",
+   "....KMLAALMK....",
+   "....KMLLLLMK....",
+   "....KMMMMMMK....",
+   "....KKKKKKKK....",
+   ".....D....D....."
+  ],
+  "slide": [
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "..KKKKKKKKKKKK..",
+   ".AKLLLLMKCYCYMK.",
+   ".DKMMMMMKCCCCMKA",
+   ".DKKKKKKKKKKKKK.",
+   "................",
+   "................"
+  ],
+  "back1": [
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "..D.D...........",
+   "..D.D.....KKKKK.",
+   ".KKKKKKKKKMMMMK.",
+   "DKLLLLLLLKCGCGKA",
+   "DKLLAALLLKCCCCK.",
+   ".KMMMMMMMKMMMMK.",
+   ".KKKKKKKKKKKKKK."
+  ],
+  "back2": [
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "..D.D...........",
+   "..D.DKKKK.KKKKK.",
+   ".KKKKLLLLKMMMMK.",
+   "DKLLLLLLLKCGCGKA",
+   "DKLLAALLLKCCCCK.",
+   ".KMMMMMMMKMMMMK.",
+   ".KKKKKKKKKKKKKK."
+  ]
+ },
+ "anchors": {
+  "default": {
+   "head": [
+    8,
+    3
+   ],
+   "eyes": [
+    8,
+    5
+   ],
+   "neck": [
+    8,
+    9
+   ]
+  },
+  "slide": {
+   "head": [
+    11,
+    10
+   ]
+  },
+  "back1": {
+   "head": [
+    7,
+    10
+   ],
+   "mouth": [
+    14,
+    10
+   ]
+  },
+  "back2": {
+   "head": [
+    7,
+    10
+   ],
+   "mouth": [
+    14,
+    10
+   ]
+  }
+ }
+}
