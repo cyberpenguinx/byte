@@ -153,6 +153,7 @@ def calculate(expr):
 class Assistant(QObject):
     reply = Signal(str)        # risposta in ritardo (IA locale)
     alarm = Signal(str)        # un timer o un promemoria e' scaduto
+    expired = Signal(str, str)  # (etichetta, tipo) per le regole: tipo e' "timer" o "reminder"
 
     def __init__(self, cfg=None, path=None):
         super().__init__()
@@ -206,6 +207,7 @@ class Assistant(QObject):
             if late > 120:  # e' scaduto mentre Byte era chiuso
                 text += f" (era per le {time.strftime('%H:%M', time.localtime(t['due']))})"
             self.alarm.emit(text)
+            self.expired.emit(t["label"] or "", t["kind"])
 
     def pending(self):
         return sorted(self.data["timers"], key=lambda t: t["due"])

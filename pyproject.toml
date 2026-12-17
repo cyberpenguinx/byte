@@ -7,7 +7,7 @@ name = "byte-pet"
 version = "0.3.0"
 description = "Byte, un pinguino in pixel art che vive sul desktop e impara a conoscerti"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = {text = "MIT"}
 dependencies = ["PySide6>=6.6"]
 keywords = ["desktop-pet", "penguin", "pixel-art", "linux", "gnome"]

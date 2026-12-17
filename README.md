@@ -60,7 +60,7 @@ Non serve installare niente. All'avvio Byte carica da solo un piccolo script KWi
 | **Click** | Lo accarezzi: cuoricini, e l'azione di prima diventa più probabile |
 | **Trascina** | Lo sposti (e lui se ne ricorda); quando lo lasci cade giù, magari su una finestra |
 | **Click mentre dorme** | Lo svegli |
-| **Click destro** | Menu: chiedi a Byte, pisolino, cambia schermo, concentrazione, skin, accessori, **impostazioni**, *Cosa ricordi?*, *Cosa vedi?* |
+| **Click destro** | Menu: chiedi a Byte, pisolino, cambia schermo, concentrazione, skin, accessori, **regole**, **impostazioni**, *Cosa ricordi?*, *Cosa vedi?* |
 
 ## Byte assistente
 
@@ -81,6 +81,116 @@ Se in quel momento è nascosto ti arriva una notifica di sistema, e Byte te lo r
 Timer e promemoria restano salvati anche se chiudi Byte.
 
 Con l'IA locale attiva (vedi sotto) capisce anche frasi più libere, come «fra un quarto d'ora devo togliere la torta dal forno».
+
+## Regole: Byte come la redstone
+
+Con le regole programmi Byte: **quando** succede qualcosa, **se** valgono certe condizioni, **allora** fa delle azioni.
+Sono pezzi semplici, come leve, comparatori e pistoni, ma con i contatori, le attese e le regole che ne accendono altre ci costruisci quasi tutto.
+
+*Click destro → Regole → Apri il file delle regole* crea `~/.config/byte/regole.toml` con qualche esempio. Modificalo, salva, e Byte lo rilegge subito. Se sbagli qualcosa te lo dice e intanto continua a usare le regole di prima.
+
+```toml
+[[regola]]
+nome = "Si lavora"
+quando = "app"
+app = "code"
+se = { ore = "9-18", giorni = "lun-ven" }
+allora = [
+  { accessorio = "occhiali" },
+  { dici = "Si lavora! Ti tengo il tempo." },
+  { timer = "50 min", etichetta = "pausa" },
+]
+
+[[regola]]
+nome = "Caffè"
+quando = "frase"            # quando scrivi a Byte (doppio click) una frase con «caffè»
+parole = ["caffè"]
+allora = [
+  { contatore = "caffè", aggiungi = 1 },
+  { dici = "Caffè numero {contatore:caffè} di oggi!" },
+]
+
+[[regola]]
+nome = "Troppi caffè"
+quando = "contatore"
+contatore = "caffè"
+arriva_a = 4
+allora = [ { salta = 3 }, { dici = "Basta caffè, bevi dell'acqua!" } ]
+```
+
+### Quando (ingressi)
+
+| `quando =` | Scatta | Parametri |
+|---|---|---|
+| `avvio` | quando Byte si accende | |
+| `ora` | ogni giorno a un'ora | `alle = "13:00"` |
+| `ogni` | ogni N minuti | `minuti = 30` |
+| `app` / `lasci_app` | quando passi a un'app / la lasci | `app = "firefox"` oppure `categoria = "code"` (code, terminal, office, design, browser, video, game, chat) |
+| `riproduzione_inizia` / `riproduzione_finisce` | quando parte o si ferma un video o la musica | `app = "spotify"` (facoltativo) |
+| `non_disturbare_attivo` / `non_disturbare_spento` | quando accendi o spegni «Non disturbare» | |
+| `vai_via` / `torni` | quando non tocchi il PC per 5 minuti / quando torni | `dopo_minuti = 30` (per `torni`) |
+| `click` | quando accarezzi Byte | |
+| `frase` | quando scrivi a Byte | `frasi = ["buongiorno"]` (frase esatta) o `parole = ["caffè"]` |
+| `timer_scaduto` | quando scade un timer o un promemoria | `etichetta = "pasta"` (facoltativo) |
+| `file_nuovo` | quando compare un file in una cartella | `cartella = "~/Scaricati"`, `estensione = ".pdf"` (facoltativo) |
+| `batteria_bassa` | quando la batteria scende sotto una soglia | `sotto = 20` |
+| `carica_collegata` / `carica_scollegata` | quando attacchi o stacchi il caricatore | |
+| `contatore` | quando un contatore arriva a un valore | `contatore = "caffè"`, `arriva_a = 4` |
+| `manuale` | solo dal menu *Regole* (diventa un pulsante ▶) o da un'altra regola | |
+
+### Se (condizioni, facoltative)
+
+```toml
+se = { ore = "9-18", giorni = "lun-ven", app = "firefox", categoria = "code",
+       non_disturbare = false, in_carica = true, contatore = ["caffè >= 2", "pause < 3"] }
+```
+
+`ore` può anche passare la mezzanotte (`"22-6"`). `giorni` accetta `"lun-ven"`, `"sab,dom"` o una lista.
+
+### Allora (uscite)
+
+Una lista di azioni, eseguite in ordine:
+
+| Azione | Cosa fa |
+|---|---|
+| `{ dici = "testo", secondi = 5 }` | Byte lo dice nel fumetto |
+| `{ salta = 3 }` · `{ festa = true }` | salta / cuoricini e salti di gioia |
+| `{ dormi = true }` · `{ sveglia = true }` | si addormenta / si sveglia |
+| `{ vai_schermo = true }` | va su un altro schermo |
+| `{ accessorio = "corona" }` · `{ accessorio = "none", slot = "eyes" }` | mette o toglie un accessorio |
+| `{ skin = "nibble" }` | cambia personaggio |
+| `{ suono = true }` · `{ suono = "~/suoni/ding.ogg" }` | suono della sveglia / un file audio |
+| `{ notifica = "testo" }` | notifica di sistema |
+| `{ timer = "10 min", etichetta = "pasta" }` | fa partire un timer (che poi può accendere `timer_scaduto`) |
+| `{ apri = "https://…" }` · `{ apri = "~/Documenti" }` | apre un sito, un file o una cartella |
+| `{ contatore = "caffè", aggiungi = 1 }` · `{ contatore = "caffè", imposta = 0 }` | memoria: i contatori restano anche se chiudi Byte |
+| `{ aspetta = "5 min" }` | aspetta prima delle azioni successive (il ripetitore della redstone) |
+| `{ esegui_regola = "nome" }` | accende un'altra regola (il cavo) |
+| `{ comando = "…", dici_risultato = true }` | esegue un comando (vedi sotto) |
+
+Nelle frasi puoi usare `{ora}`, `{data}`, `{app}`, `{file}`, `{etichetta}`, `{minuti}`, `{batteria}`, `{testo}` e `{contatore:nome}`.
+
+### Comandi: con un po' di attenzione
+
+Un'azione `comando` può fare **qualsiasi cosa** faccia il tuo PC, quindi:
+
+- la prima volta (e ogni volta che lo cambi) Byte te lo mostra e lo esegue solo se premi **Approva**;
+- i comandi girano solo se il file delle regole è tuo e nessun altro utente può modificarlo;
+- i dati dell'evento (app, nome del file, frase...) arrivano al comando solo come variabili d'ambiente (`$BYTE_EVENTO`, `$BYTE_APP`, `$BYTE_FILE`, `$BYTE_ETICHETTA`, `$BYTE_TESTO`), mai dentro il testo del comando;
+- dopo 60 secondi un comando che non ha finito viene fermato.
+
+```toml
+[[regola]]
+nome = "Spazio libero"
+quando = "frase"
+frasi = ["quanto spazio ho"]
+allora = [ { comando = "df -h --output=avail / | tail -1", dici_risultato = true } ]
+```
+
+Per non far impazzire il PC, una regola che ne accende altre a catena si ferma dopo 10 passaggi, e in tutto possono scattare al massimo 60 regole al minuto.
+*Cosa vedi?* mostra quante regole hai, le ultime scattate e i contatori.
+
+**Hai costruito un circuito bello? Condividilo aprendo una issue o una pull request!**
 
 ## Cosa fa
 
@@ -201,6 +311,7 @@ Poi attiva *Impostazioni → Frasi con IA locale*. Byte parla **solo** con un se
 - Nessuna connessione a internet (Ollama, se lo attivi, solo su `localhost`).
 - Mai titoli delle finestre, testo, tasti premuti o schermate.
 - Memoria in un JSON leggibile, `~/.local/share/byte/memory.json`. La vedi con *Cosa ricordi?* e la cancelli con *Dimentica tutto*.
+- Le regole fanno solo quello che scrivi tu nel tuo file, e i comandi partono solo dopo che li hai approvati.
 
 ## Avvio automatico
 
@@ -219,6 +330,7 @@ byte_pet/
   llm.py          frasi da Ollama (facoltativo)
   assistant.py    timer, promemoria, lista, note, calcoli
   accessories.py  accessori su qualsiasi personaggio
+  rules.py        le regole «quando → se → allora»
   pet.py          finestra, animazioni, mouse, menu
   gnome-extension/  l'estensione «Byte helper»
   kwin/           lo script per KDE
@@ -238,5 +350,6 @@ packaging/flatpak/  manifest, icone, scheda per gli store
 
 - [ ] Supporto per Sway e Hyprland
 - [ ] Pubblicazione su Flathub
-- [ ] Timer ricorrenti («ogni giorno alle 13 ricordami di pranzare»)
+- [x] Timer ricorrenti (con le regole: `quando = "ora"`)
+- [ ] Editor grafico delle regole, con i blocchi da collegare
 - [ ] Altri accessori della community
