@@ -92,12 +92,22 @@ def main():
     group.add_argument("--status", action="store_true", help="mostra cosa sta facendo Byte e perché")
     group.add_argument("--show", action="store_true", help="interrompe la sessione di concentrazione")
     group.add_argument("--quit", action="store_true", help="chiude Byte")
+    group.add_argument("--autostart", choices=["on", "off"],
+                       help="fa partire Byte da solo quando entri nel desktop (on) o no (off)")
     group.add_argument("--install-gnome-helper", action="store_true",
                        help="installa l'estensione GNOME per vedere app e finestre")
     args = parser.parse_args()
 
     if args.install_gnome_helper:
         install_gnome_helper()
+        return
+    if args.autostart:
+        from .autostart import autostart_command, set_autostart
+        f = set_autostart(args.autostart == "on")
+        if args.autostart == "on":
+            print(f"Avvio automatico attivo: {f}\nAll'accesso parte: {autostart_command()}")
+        else:
+            print("Avvio automatico disattivato.")
         return
 
     # Su Wayland le finestre non possono posizionarsi da sole: usiamo XWayland.

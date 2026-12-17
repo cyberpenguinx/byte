@@ -16,9 +16,10 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QMessageBox, QVBox
 from . import accessories
 from .assistant import Assistant
 from .attention import LINES, Attention
+from .autostart import autostart_file, set_autostart
 from .rules import Rules
 from .brain import ACTIONS, CALM_ACTIONS, Brain
-from .config import Config, _xdg, host_home_dir, in_flatpak
+from .config import Config
 from .desktop import DesktopWatcher
 from .llm import LocalLLM
 from .skins import effective_skin, list_skins, load_skin, skin_anchors
@@ -45,12 +46,6 @@ def ui_scale():
     """4 su schermi normali, 8 su schermi HiDPI al 200%."""
     screen = QGuiApplication.primaryScreen()
     return SCALE * max(1, round(screen.logicalDotsPerInch() / 96)) if screen else SCALE
-
-
-def autostart_file():
-    if in_flatpak():
-        return host_home_dir(".config/autostart") / "io.github.bytepet.Byte.desktop"
-    return _xdg("XDG_CONFIG_HOME", ".config") / "autostart" / "byte-pet.desktop"
 
 
 ALARM_SOUNDS = ["/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga",
@@ -1128,20 +1123,9 @@ class BytePet(QWidget):
             QMessageBox.information(self, "IA locale", msg + "\n\nPer ora uso le mie frasi solite.")
 
     def _toggle_autostart(self, on):
-        f = autostart_file()
+        set_autostart(on)
         if on:
-            exe = shutil.which("byte-pet")
-            if in_flatpak():
-                cmd = "flatpak run io.github.bytepet.Byte"
-            else:
-                cmd = exe if exe else f"{sys.executable} -m byte_pet"
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text("[Desktop Entry]\nType=Application\nName=Byte\n"
-                         "Comment=Il pinguino che vive sul desktop\n"
-                         f"Exec={cmd}\nX-GNOME-Autostart-enabled=true\n")
             self.say("Ci vediamo domattina!", 2, reply=True)
-        elif f.exists():
-            f.unlink()
 
     def status_text(self):
         st = self.watcher.state if self.watcher else _NoWatcher.state

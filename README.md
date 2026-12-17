@@ -315,7 +315,13 @@ Poi attiva *Impostazioni → Frasi con IA locale*. Byte parla **solo** con un se
 
 ## Avvio automatico
 
-*Impostazioni → Avvia all'accesso* crea `~/.config/autostart/byte-pet.desktop` (o `io.github.bytepet.Byte.desktop` con Flatpak).
+Byte gira solo finché è acceso: per farlo partire da solo ogni volta che entri nel desktop, attiva l'avvio automatico dal menu (*Impostazioni → Avvia all'accesso*) oppure dal terminale:
+
+```bash
+byte-pet --autostart on     # off per toglierlo
+```
+
+Crea `~/.config/autostart/byte-pet.desktop` (o `io.github.bytepet.Byte.desktop` con Flatpak), che avvia lo stesso Byte che stai usando, anche se l'hai installato in un venv.
 
 ## Struttura
 
@@ -331,6 +337,7 @@ byte_pet/
   assistant.py    timer, promemoria, lista, note, calcoli
   accessories.py  accessori su qualsiasi personaggio
   rules.py        le regole «quando → se → allora»
+  autostart.py    avvio automatico all'accesso
   pet.py          finestra, animazioni, mouse, menu
   gnome-extension/  l'estensione «Byte helper»
   kwin/           lo script per KDE
