@@ -70,7 +70,8 @@ Fai doppio click su Byte (o *Click destro → Chiedi a Byte*) e scrivi in italia
 |---|---|
 | `timer 10 minuti pasta` · `tra 5 minuti uova` · `timer 1 ora e mezza` | Parte un timer |
 | `ricordami alle 17 di chiamare Marco` · `ricordami domani alle 9 della riunione` · `ricordami tra 20 minuti di uscire` | Promemoria |
-| `quanto manca?` · `annulla timer pasta` · `annulla tutti i timer` | Timer attivi |
+| `quanto manca?` · `annulla timer pasta` · `annulla tutti i timer` | Timer attivi (e quanto manca alla fine della concentrazione) |
+| `concentrazione 50` · `voglio concentrarmi per mezz'ora` · `basta concentrazione` | Concentrazione |
 | `aggiungi latte` · `cosa devo fare?` · `fatto latte` · `svuota lista` | Lista delle cose da fare |
 | `nota idea per il progetto` · `leggi note` | Note veloci |
 | `quanto fa 23*4` · `che ore sono` · `che giorno è` | Calcoli, ora e data |
@@ -213,9 +214,14 @@ Byte non sparisce: quando ci sarebbe da disturbare va a **dormire in un angolo**
 | App a schermo intero, giochi | Sempre. Unica eccezione: se hai un solo schermo e l'app a schermo intero lo occupa, sparisce, se no dormirebbe sopra al tuo video |
 | «Non disturbare» (GNOME e KDE) | Sempre. I timer suonano comunque, ma sul posto |
 | Lavori da qualche minuto (editor, terminale, office, grafica) | Dopo 3 minuti di lavoro continuo |
-| Sessione di **Concentrazione** (25/50/90 min, dal menu) | Per tutta la sessione; alla fine si sveglia e ti dice di fare una pausa |
+| Sessione di **Concentrazione** (25/50/90 min dal menu, o scrivendogli `concentrazione 40`) | Per tutta la sessione; alla fine si sveglia e ti dice di fare una pausa |
 
-Se lo tocchi mentre dorme si sveglia e ti risponde, poi torna a dormire. Se preferisci che sparisca davvero, togli la spunta da *Impostazioni → Quando ti fai da parte, dormi in un angolo*.
+Se lo tocchi mentre dorme si sveglia e ti risponde, poi torna a dormire.
+
+Durante la **concentrazione** accanto a Byte c'è una barretta che si svuota piano piano (diventa gialla negli ultimi 5 minuti). Per sapere esattamente quanto manca:
+- cliccalo: te lo dice senza svegliarsi;
+- scrivigli `quanto manca?`;
+- oppure guarda il menu *Concentrazione*, dove puoi anche terminarla prima. Se preferisci che sparisca davvero, togli la spunta da *Impostazioni → Quando ti fai da parte, dormi in un angolo*.
 
 Ognuna si può spegnere da *Impostazioni*. Per sapere perché Byte dorme o si è nascosto:
 

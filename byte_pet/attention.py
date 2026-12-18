@@ -71,6 +71,12 @@ class Attention:
 
     def start_focus_session(self, minutes):
         self.focus_session_until = time.time() + minutes * 60
+        self.focus_session_length = minutes * 60
+
+    def focus_session_progress(self):
+        """Quanto ne resta, da 1.0 (appena iniziata) a 0.0 (finita)."""
+        length = getattr(self, "focus_session_length", 0)
+        return self.focus_session_left() / length if length else 0.0
 
     def stop_focus_session(self):
         self.focus_session_until = 0.0

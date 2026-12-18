@@ -2,6 +2,7 @@
 
 import math
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetrics, QG
 from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QMessageBox, QVBoxLayout, QWidget
 
 from . import accessories
-from .assistant import Assistant
+from .assistant import Assistant, parse_duration
 from .attention import LINES, Attention
 from .autostart import autostart_file, set_autostart
 from .rules import Rules
@@ -498,12 +499,49 @@ class BytePet(QWidget):
                 self.say("Fatto!", 2, reply=True)  # la regola non dice niente: almeno conferma
             self.set_state("happy", 1.0)
             return
-        answer = self.assistant.handle(text)
+        answer = self.focus_reply(text)
+        if answer is None:
+            answer = self.assistant.handle(text)
         if answer is None:
             self.say("Ci penso...", 20, reply=True)
         else:
             self.say(answer, self._read_time(answer), reply=True)
             self.set_state("happy", 1.0)
+
+    # ---------- concentrazione: quanto manca? ----------
+    def focus_status(self):
+        left = self.attention.focus_session_left()
+        if left <= 0:
+            return None
+        until = time.strftime("%H:%M", time.localtime(self.attention.focus_session_until))
+        mins = math.ceil(left / 60)
+        when = "meno di un minuto" if left < 60 else ("1 minuto" if mins == 1 else f"{mins} minuti")
+        return f"Concentrazione: manca{'no' if mins > 1 else ''} {when} (fino alle {until})."
+
+    def focus_reply(self, text):
+        """Le frasi sulla concentrazione: «quanto manca?», «concentrazione 50», «basta concentrazione»."""
+        t = " ".join(re.sub(r"[^\w\s']", " ", text.lower()).split())
+        about_focus = re.search(r"\bconcentra\w*|\bfocus\b", t)
+        active = self.attention.focus_session_left() > 0
+        if about_focus and re.search(r"\b(basta|stop|ferma\w*|termina\w*|finisci|interrompi|annulla|smetti|esci|fine)\b", t):
+            if not active:
+                return "Non c'è nessuna concentrazione in corso."
+            self.stop_focus()
+            return "Concentrazione finita prima. Va bene così!"
+        if about_focus:
+            secs, _rest = parse_duration(t)
+            number = re.search(r"\b(\d{1,3})\b", t)
+            minutes = int(secs // 60) if secs else (int(number.group(1)) if number else None)
+            if minutes is None and active:
+                return self.focus_status()
+            minutes = max(1, min(minutes or 25, 240))
+            self.start_focus(minutes, quiet=True)
+            return f"Concentrazione di {minutes} minuti partita: dormo nel mio angolo e ti chiamo per la pausa."
+        if active and re.search(r"\bquanto manca\b|\bquanto tempo\b|\bpausa\b", t):
+            timers = self.assistant.pending()
+            extra = "\n" + self.assistant.handle("quanto manca") if timers else ""
+            return self.focus_status() + extra
+        return None
 
     def on_alarm(self, text):
         if self.cfg.get("timer_sound", True):
@@ -770,7 +808,8 @@ class BytePet(QWidget):
     def _update_mask(self):
         """Solo i pixel di Byte (e del fumetto) catturano il mouse."""
         frame = self.current_frame()
-        effects = self.state in ("sleep", "poof", "slide") or bool(self.hearts) or bool(self.sparkles)
+        effects = (self.state in ("sleep", "poof", "slide") or bool(self.hearts) or bool(self.sparkles)
+                   or self.attention.focus_session_left() > 0)
         bubble = self._bubble_visible()
         key = (frame, self.dir, effects, bubble, self.bubble_text)
         if key == self._mask_key:
@@ -791,6 +830,21 @@ class BytePet(QWidget):
         if self.dir < 0:
             x = self.S - x
         return self.sprite_x + x, self.sprite_y + my * self.px
+
+    def _draw_focus_bar(self, p):
+        """Una barretta in pixel art che si svuota: quanto manca alla fine della concentrazione."""
+        u = self.px
+        cells = 8
+        frac = max(0.0, min(1.0, self.attention.focus_session_progress()))
+        # dal lato opposto al becco, cosi' non si scontra con la bollicina
+        col = 0 if self.dir > 0 else 16 - cells
+        x, y = self.sprite_x + col * u, self.sprite_y + 4 * u
+        p.fillRect(x, y, cells * u, 3 * u, QColor("#1b1f3b"))
+        p.fillRect(x + u // 2, y + u // 2, cells * u - u, 2 * u, QColor("#e8eef6"))
+        fill = int((cells * u - u) * frac)
+        color = "#f5c542" if self.attention.focus_session_left() < 5 * 60 else "#5aa9e6"
+        if fill > 0:
+            p.fillRect(x + u // 2, y + u // 2, fill, 2 * u, QColor(color))
 
     def _draw_snore_bubble(self, p):
         """La bollicina che si gonfia dal becco e scoppia."""
@@ -847,6 +901,8 @@ class BytePet(QWidget):
 
         if self.state == "sleep" and self.current_frame().startswith("back"):
             self._draw_snore_bubble(p)
+        if self.attention.focus_session_left() > 0:
+            self._draw_focus_bar(p)
         elif self.state == "sleep":
             p.setFont(self.font)
             p.setPen(QColor(self.palette.get("B", "#22232b")))
@@ -937,6 +993,9 @@ class BytePet(QWidget):
         if self._alarm_text:
             self.dismiss_alarm()
             return
+        if self.state == "sleep" and self.focus_status():
+            self.say(self.focus_status(), 4, reply=True)  # non si sveglia: la concentrazione continua
+            return
         if self.state == "sleep":
             self.set_state("idle", 2)
             self.say("Mmh? Ah, ciao!", 2, reply=True)
@@ -964,8 +1023,15 @@ class BytePet(QWidget):
             menu.addAction("Vai su un altro schermo", self._start_travel)
 
         focus = menu.addMenu("Concentrazione")
-        for mins in (25, 50, 90):
-            focus.addAction(f"{mins} minuti (dormo in un angolo e ti chiamo per la pausa)", lambda m=mins: self.start_focus(m))
+        status = self.focus_status()
+        if status:
+            info = focus.addAction(status.replace("Concentrazione: m", "M"))
+            info.setEnabled(False)
+            focus.addAction("Termina adesso", self.stop_focus)
+        else:
+            for mins in (25, 50, 90):
+                focus.addAction(f"{mins} minuti (dormo in un angolo e ti chiamo per la pausa)",
+                                lambda m=mins: self.start_focus(m))
 
         skins = menu.addMenu("Skin")
         group = QActionGroup(skins)
@@ -1028,9 +1094,10 @@ class BytePet(QWidget):
         menu.addAction("Esci", QGuiApplication.instance().quit)
         menu.exec(e.globalPos())
 
-    def start_focus(self, minutes):
+    def start_focus(self, minutes, quiet=False):
         self.attention.start_focus_session(minutes)
-        self.say(f"Ci vediamo tra {minutes} minuti. Buon lavoro!", 2, reply=True)
+        if not quiet:
+            self.say(f"Dormo nel mio angolo: ci vediamo tra {minutes} minuti. Buon lavoro!", 3, reply=True)
         QTimer.singleShot(1500, self._check_attention)
 
     def stop_focus(self):
