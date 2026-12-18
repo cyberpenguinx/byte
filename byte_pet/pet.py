@@ -8,20 +8,19 @@ import subprocess
 import sys
 import time
 
-from pathlib import Path
-
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPen, QRegion
-from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QFont, QFontMetrics, QGuiApplication, QPainter, QPen, QRegion
+from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QMessageBox, QSystemTrayIcon, QVBoxLayout, QWidget
 
 from . import accessories
 from .assistant import Assistant, parse_duration
 from .attention import LINES, Attention
-from .autostart import autostart_file, set_autostart
+from .autostart import is_enabled as autostart_enabled
+from .autostart import set_autostart
 from .rules import Rules
 from .brain import ACTIONS, CALM_ACTIONS, Brain
 from .config import Config
-from .desktop import DesktopWatcher
+from .watchers import make_watcher
 from .llm import LocalLLM
 from .skins import effective_skin, list_skins, load_skin, skin_anchors
 from .sprites import SCALE, SIZE, load_sprites
@@ -49,38 +48,26 @@ def ui_scale():
     return SCALE * max(1, round(screen.logicalDotsPerInch() / 96)) if screen else SCALE
 
 
-ALARM_SOUNDS = ["/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga",
-                "/usr/share/sounds/freedesktop/stereo/complete.oga"]
+# suoni e notifiche cambiano da un sistema all'altro: vedi system.py
+from . import system  # noqa: E402
+from .system import desktop_notification, play_alarm_sound, play_sound  # noqa: E402,F401
 
 
-def play_alarm_sound():
-    sound = next((s for s in ALARM_SOUNDS if Path(s).exists()), None)
-    player = next((p for p in ("pw-play", "paplay", "canberra-gtk-play") if shutil.which(p)), None)
-    if not sound or not player:
-        return
-    args = [player, "-f", sound] if player == "canberra-gtk-play" else [player, sound]
-    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def play_sound(path):
-    """Suona un file audio scelto da una regola."""
-    path = Path(path)
-    player = next((p for p in ("pw-play", "paplay", "canberra-gtk-play") if shutil.which(p)), None)
-    if not path.is_file() or not player:
-        return
-    args = [player, "-f", str(path)] if player == "canberra-gtk-play" else [player, str(path)]
-    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def desktop_notification(title, body):
-    """Notifica di sistema (quando Byte e' nascosto, per esempio durante un video)."""
-    if not shutil.which("gdbus"):
-        return
-    subprocess.Popen(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
-                      "--object-path", "/org/freedesktop/Notifications",
-                      "--method", "org.freedesktop.Notifications.Notify",
-                      "Byte", "uint32 0", "alarm-symbolic", title, body, "@as []", "@a{sv} {}", "int32 -1"],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def show_on_all_spaces_mac(widget):
+    """macOS: Byte su tutte le Scrivanie (Spaces), anche sopra le app a schermo intero."""
+    try:
+        import objc
+        from AppKit import NSWindowCollectionBehaviorCanJoinAllSpaces, NSWindowCollectionBehaviorFullScreenAuxiliary
+        from AppKit import NSWindowCollectionBehaviorStationary
+        view = objc.objc_object(c_void_p=int(widget.winId()))
+        window = view.window()
+        if window is not None:
+            window.setCollectionBehavior_(NSWindowCollectionBehaviorCanJoinAllSpaces
+                                          | NSWindowCollectionBehaviorStationary
+                                          | NSWindowCollectionBehaviorFullScreenAuxiliary)
+            window.setHidesOnDeactivate_(False)
+    except Exception:  # senza pyobjc resta solo sulla Scrivania attuale
+        pass
 
 
 class AskBox(QWidget):
@@ -127,6 +114,8 @@ class BytePet(QWidget):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        if system.IS_MAC:
+            self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)  # resta visibile anche se Byte non e' l'app attiva
 
         self.cfg = config or Config()
         self.brain = brain or Brain()
@@ -153,7 +142,7 @@ class BytePet(QWidget):
         app = QGuiApplication.instance()
         app.screenAdded.connect(self._screens_changed)
         app.screenRemoved.connect(self._screens_changed)
-        self.watcher = DesktopWatcher(self._screen_rects, self) if watch_desktop else None
+        self.watcher = make_watcher(self._screen_rects, self) if watch_desktop else None
         self.attention = Attention(self.cfg, self.watcher or _NoWatcher())
         self.llm = LocalLLM(self.cfg)
         self.llm.line_ready.connect(lambda line: self.say(line, 4, reply=True))
@@ -211,6 +200,9 @@ class BytePet(QWidget):
         self.timer.timeout.connect(self.step)
         self.timer.start(int(1000 / FPS))
         QTimer.singleShot(2500, self.rules.start)
+        self.tray = None
+        if watch_desktop and not system.IS_LINUX:
+            self._setup_tray()
 
     # ---------- avvio ----------
     def _apply_skin(self):
@@ -241,12 +233,44 @@ class BytePet(QWidget):
             self._respawn()
 
     def show_everywhere(self):
-        """Mostra Byte e lo mette su tutti gli spazi di lavoro (X11/XWayland)."""
+        """Mostra Byte e lo mette su tutti gli spazi di lavoro (X11/XWayland, macOS)."""
         self.show()
+        if system.IS_MAC:
+            show_on_all_spaces_mac(self)
         if QGuiApplication.platformName() == "xcb" and shutil.which("xprop"):
             subprocess.Popen(["xprop", "-id", str(int(self.winId())), "-f", "_NET_WM_DESKTOP", "32c",
                               "-set", "_NET_WM_DESKTOP", "0xFFFFFFFF"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _setup_tray(self):
+        """Windows e macOS: un'icona nella barra (Byte non sta nella barra delle applicazioni ne' nel Dock)."""
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        tray = QSystemTrayIcon(QIcon(self.sprites[("idle", 1)]), self)
+        tray.setToolTip("Byte")
+        menu = QMenu()
+        menu.addAction("Chiedi a Byte…", self.open_ask)
+        menu.addAction("Dov'è Byte? (fallo tornare)", self.bring_back)
+        menu.addSeparator()
+        menu.addAction("Cosa vedi?", self.show_status)
+        menu.addAction("Esci", QGuiApplication.instance().quit)
+        tray.setContextMenu(menu)
+        tray.activated.connect(lambda reason: self.bring_back() if reason == QSystemTrayIcon.Trigger else None)
+        tray.show()
+        self.tray, self._tray_menu = tray, menu
+        system.tray_icon = tray
+
+    def bring_back(self):
+        """Fa tornare Byte sullo schermo principale (dall'icona nella barra)."""
+        if self.attention.focus_session_left() > 0:
+            self.stop_focus()
+        screen = QGuiApplication.primaryScreen().availableGeometry()
+        if not self.isVisible():
+            self._respawn(screen, screen.center().x(), on_ground=True)
+            self.show_everywhere()
+        else:
+            self._start_travel(screen=screen, x=screen.center().x(), on_ground=True)
+        self.say("Eccomi!", 2, reply=True)
 
     # ---------- utilita' ----------
     def say(self, text, seconds=3.0, reply=False):
@@ -1071,7 +1095,7 @@ class BytePet(QWidget):
         a = QAction("Frasi con IA locale (Ollama)", opts, checkable=True, checked=self.llm.enabled)
         a.triggered.connect(self._toggle_llm)
         opts.addAction(a)
-        a = QAction("Avvia all'accesso", opts, checkable=True, checked=autostart_file().exists())
+        a = QAction("Avvia all'accesso", opts, checkable=True, checked=autostart_enabled())
         a.triggered.connect(self._toggle_autostart)
         opts.addAction(a)
 
@@ -1196,8 +1220,12 @@ class BytePet(QWidget):
 
     def status_text(self):
         st = self.watcher.state if self.watcher else _NoWatcher.state
+        if system.IS_LINUX:
+            none = "nessuna (installa l'estensione: byte-pet --install-gnome-helper)"
+        else:
+            none = "nessuna" + (f" ({self.watcher.why})" if getattr(self.watcher, "why", "") else "")
         src = {"gnome-helper": "estensione GNOME «Byte helper»", "kwin": "script KWin (KDE)", "x11": "X11",
-               "none": "nessuna (installa l'estensione: byte-pet --install-gnome-helper)"}[st["source"]]
+               "windows": "API di Windows", "macos": "API di macOS (Quartz)", "none": none}[st["source"]]
         mode = {"normal": "libero", "quiet": "tranquillo", "hidden": "nascosto",
                 "nap": "dorme in un angolo"}[self.attention.mode]
         lines = [

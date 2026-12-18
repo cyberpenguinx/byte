@@ -2,6 +2,10 @@
 
 **Un pinguino in pixel art che vive sul tuo desktop, impara a conoscerti e sa quando farsi da parte.**
 
+Funziona su **Linux**, **Windows** e **macOS**.
+
+[![CI](https://github.com/cyberpenguinx/byte/actions/workflows/ci.yml/badge.svg)](https://github.com/cyberpenguinx/byte/actions/workflows/ci.yml)
+
 ![Byte e i suoi amici](docs/personaggi.png)
 
 Byte cammina lungo il fondo degli schermi, salta sulle finestre, scivola sulla pancia e quando è stanco si addormenta sdraiato a pancia in su, con la bollicina che gli esce dal becco.
@@ -12,6 +16,23 @@ Ma soprattutto **impara**: ogni volta che lo accarezzi, fa più spesso quello ch
 E **non ti disturba**: parla solo quando interagisci con lui, e quando lavori, guardi un video o giochi va a dormire in un angolo.
 
 ## Installazione
+
+### Windows
+
+Scarica **`Byte.exe`** dalle [Release](https://github.com/cyberpenguinx/byte/releases) e aprilo: è un file unico, non serve installare niente.
+Byte compare sul desktop e ha un'icona vicino all'orologio (da lì lo richiami o lo chiudi).
+
+Al primo avvio Windows potrebbe mostrare «Windows ha protetto il PC», perché l'app non è firmata: clicca **Ulteriori informazioni → Esegui comunque**.
+
+### macOS
+
+Scarica **`Byte-macOS.zip`** dalle [Release](https://github.com/cyberpenguinx/byte/releases), estrailo e trascina **Byte** in *Applicazioni*.
+Byte non ha l'icona nel Dock: lo trovi nella barra dei menu in alto.
+
+L'app non è firmata da Apple, quindi la prima volta: **tasto destro su Byte → Apri → Apri** (oppure *Impostazioni di Sistema → Privacy e sicurezza → Apri comunque*).
+Il pacchetto è per i Mac con chip Apple (M1 e successivi); sui Mac Intel installalo con `pipx` (sotto).
+
+### Linux (e anche Windows e macOS, con Python)
 
 ```bash
 pipx install git+https://github.com/cyberpenguinx/byte
@@ -316,7 +337,16 @@ Poi attiva *Impostazioni → Frasi con IA locale*. Byte parla **solo** con un se
 
 - Nessuna connessione a internet (Ollama, se lo attivi, solo su `localhost`).
 - Mai titoli delle finestre, testo, tasti premuti o schermate.
-- Memoria in un JSON leggibile, `~/.local/share/byte/memory.json`. La vedi con *Cosa ricordi?* e la cancelli con *Dimentica tutto*.
+- Memoria in un JSON leggibile. La vedi con *Cosa ricordi?* e la cancelli con *Dimentica tutto*.
+- Su Windows e macOS Byte legge solo il nome del programma in primo piano e la posizione delle finestre: su macOS questo non richiede nessun permesso speciale (né «Registrazione dello schermo» né «Accessibilità»).
+
+Dove stanno i file di Byte (impostazioni, memoria, regole):
+
+| Sistema | Cartella |
+|---|---|
+| Linux | `~/.config/byte/` e `~/.local/share/byte/` |
+| macOS | `~/Library/Application Support/Byte/` |
+| Windows | `%APPDATA%\Byte\` |
 - Le regole fanno solo quello che scrivi tu nel tuo file, e i comandi partono solo dopo che li hai approvati.
 
 ## Avvio automatico
@@ -337,7 +367,11 @@ byte_pet/
   skins.py        caricamento e controllo delle skin
   brain.py        decisioni, apprendimento, memoria
   world.py        schermi, finestre, gravità
-  desktop.py      cosa succede sul desktop (GNOME, KDE, X11, video, Non disturbare, ci sei?)
+  watchers.py     chi guarda il desktop, a seconda del sistema
+  desktop.py      Linux: GNOME, KDE, X11, video, Non disturbare, ci sei?
+  watch_windows.py  Windows: app e finestre con le API di sistema (ctypes)
+  watch_mac.py    macOS: app e finestre con Quartz (pyobjc)
+  system.py       suoni, notifiche, batteria, aprire file: per ogni sistema
   attention.py    quando farsi da parte (dormire in un angolo o sparire)
   llm.py          frasi da Ollama (facoltativo)
   assistant.py    timer, promemoria, lista, note, calcoli
@@ -350,7 +384,12 @@ byte_pet/
   skins/          personaggi
   accessories/    cappelli, occhiali, sciarpe (anche di stagione)
 packaging/flatpak/  manifest, icone, scheda per gli store
+packaging/pyinstaller/  ricetta per Byte.exe e Byte.app
+tests/            test (girano su Linux, Windows e macOS a ogni push)
 ```
+
+Per costruire i pacchetti da solo: `pip install . pyinstaller && pyinstaller --noconfirm packaging/pyinstaller/byte.spec`.
+Per i test: `pip install -e ".[test]" && pytest`.
 
 ## Note su Linux
 
@@ -358,6 +397,13 @@ packaging/flatpak/  manifest, icone, scheda per gli store
 - Sugli schermi HiDPI Byte si ingrandisce da solo.
 - Su altri desktop Wayland (Sway, Hyprland...) le funzioni base vanno, ma Byte non sa quale app usi (aiuti benvenuti!).
 - Con Flatpak su GNOME, «Non disturbare» si vede solo con l'estensione installata.
+
+## Note su Windows e macOS
+
+- «Non disturbare» (Focus su macOS, Assistente notifiche su Windows) per ora non si vede: i sistemi non lo dicono alle app.
+- I video si riconoscono quando un player (VLC, IINA, ...) è in primo piano o quando un'app è a schermo intero.
+- Le azioni `comando` delle regole usano `cmd.exe` su Windows e `/bin/sh` su macOS.
+- Su Windows le azioni `suono` delle regole suonano solo file `.wav`.
 
 ## Idee per il futuro
 

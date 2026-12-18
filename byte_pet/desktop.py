@@ -76,7 +76,7 @@ class DesktopWatcher(QObject):
         self.bus = QDBusConnection.sessionBus()
         self.state = {"source": "none", "windows": [], "focus": None, "video": False,
                       "video_app": None, "video_named": False, "dnd": False,
-                      "idle": None, "locked": False, "media_playing": []}
+                      "idle": None, "locked": False, "media_playing": [], "media_known": True}
         self._x11 = os.environ.get("XDG_SESSION_TYPE") == "x11" and shutil.which("xprop") and shutil.which("xwininfo")
         self._x11_state = None
         self._x11_lock = threading.Lock()
@@ -141,7 +141,7 @@ class DesktopWatcher(QObject):
         self._call(*scripting, "unloadScript", KWIN_PLUGIN)
         script = data_dir() / "kwin" / "main.js"
         script.parent.mkdir(parents=True, exist_ok=True)
-        script.write_text(KWIN_SCRIPT.read_text())
+        script.write_text(KWIN_SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
         self._call(*scripting, "loadScript", str(script), KWIN_PLUGIN)
         self._call(*scripting, "start")
 

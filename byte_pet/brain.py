@@ -50,7 +50,7 @@ class Brain:
     # ---------- persistenza ----------
     def _load(self):
         try:
-            data = json.loads(self.path.read_text())
+            data = json.loads(self.path.read_text(encoding="utf-8"))
             fresh = _fresh_memory()
             fresh.update(data)
             for a in ACTIONS:
@@ -62,7 +62,7 @@ class Brain:
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.mem, indent=2))
+        tmp.write_text(json.dumps(self.mem, indent=2), encoding="utf-8")
         tmp.replace(self.path)
 
     def forget(self):

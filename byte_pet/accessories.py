@@ -38,7 +38,7 @@ def all_accessories():
             continue
         for f in sorted(folder.glob("*.json")):
             try:
-                data = json.loads(f.read_text())
+                data = json.loads(f.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
             if data.get("slot") in SLOTS and data.get("grid"):

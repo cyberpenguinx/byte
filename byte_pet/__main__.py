@@ -15,7 +15,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-SOCKET_NAME = f"byte-pet-{os.getuid()}"
+from .system import IS_LINUX, IS_MAC, IS_WINDOWS, user_id
+
+SOCKET_NAME = f"byte-pet-{user_id()}"
 HELPER_UUID = "bytepet-helper@bytepet.github.io"
 
 
@@ -86,6 +88,15 @@ def serve(pet, app):
     return server
 
 
+def hide_dock_icon():
+    """macOS: Byte non compare nel Dock ne' nel selettore delle app (ha l'icona nella barra dei menu)."""
+    try:
+        from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
+        NSApplication.sharedApplication().setActivationPolicy_(NSApplicationActivationPolicyAccessory)
+    except Exception:
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser(prog="byte-pet", description="Byte, il pinguino che vive sul desktop.")
     group = parser.add_mutually_exclusive_group()
@@ -99,6 +110,9 @@ def main():
     args = parser.parse_args()
 
     if args.install_gnome_helper:
+        if not IS_LINUX:
+            print("L'estensione GNOME serve solo su Linux.")
+            return
         install_gnome_helper()
         return
     if args.autostart:
@@ -113,10 +127,12 @@ def main():
     # Su Wayland le finestre non possono posizionarsi da sole: usiamo XWayland.
     # Coordinate native (senza scala di Qt): Byte si ridimensiona da solo sugli schermi HiDPI,
     # cosi' le posizioni sono coerenti anche con piu' monitor.
-    if os.environ.get("WAYLAND_DISPLAY") and os.environ.get("DISPLAY"):
+    # Su macOS invece Qt e il sistema usano gia' gli stessi "punti": non si tocca niente.
+    if IS_LINUX and os.environ.get("WAYLAND_DISPLAY") and os.environ.get("DISPLAY"):
         os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
-    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
-    if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
+    if IS_LINUX or IS_WINDOWS:
+        os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
+    if IS_LINUX and os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
         print("Byte ha bisogno di XWayland (manca DISPLAY): senza, su Wayland non può muoversi.", file=sys.stderr)
 
     from PySide6.QtWidgets import QApplication
@@ -134,6 +150,9 @@ def main():
         return
 
     from .pet import BytePet
+
+    if IS_MAC:
+        hide_dock_icon()
 
     app.setQuitOnLastWindowClosed(False)  # quando si nasconde non deve chiudersi
     signal.signal(signal.SIGINT, lambda *_: app.quit())  # Ctrl+C dal terminale

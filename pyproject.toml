@@ -4,18 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "byte-pet"
-version = "0.3.0"
+version = "0.4.0"
 description = "Byte, un pinguino in pixel art che vive sul desktop e impara a conoscerti"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
-dependencies = ["PySide6>=6.6"]
-keywords = ["desktop-pet", "penguin", "pixel-art", "linux", "gnome"]
+dependencies = [
+    "PySide6>=6.6",
+    # macOS: per vedere app e finestre (solo nomi e posizioni) e restare su tutte le Scrivanie
+    "pyobjc-framework-Quartz>=10; sys_platform == 'darwin'",
+]
+
+keywords = ["desktop-pet", "penguin", "pixel-art", "linux", "gnome", "macos", "windows"]
 classifiers = [
     "Environment :: X11 Applications :: Qt",
     "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Topic :: Games/Entertainment",
 ]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
 
 [project.urls]
 Homepage = "https://github.com/cyberpenguinx/byte"

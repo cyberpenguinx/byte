@@ -1,8 +1,15 @@
-"""Percorsi e impostazioni di Byte (~/.config/byte/config.json)."""
+"""Percorsi e impostazioni di Byte.
+
+Dove stanno i file:
+  Linux    ~/.config/byte/ (impostazioni, regole) e ~/.local/share/byte/ (memoria, timer)
+  macOS    ~/Library/Application Support/Byte/
+  Windows  %APPDATA%\\Byte\\
+"""
 
 import copy
 import json
 import os
+import sys
 from pathlib import Path
 
 DEFAULTS = {
@@ -46,11 +53,22 @@ def host_home_dir(relative):
     return Path.home() / relative
 
 
+def _app_dir():
+    """macOS e Windows: una cartella sola per tutto, dove il sistema se la aspetta."""
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "Byte"
+    return Path.home() / "Library" / "Application Support" / "Byte"
+
+
 def data_dir():
+    if sys.platform in ("win32", "darwin"):
+        return _app_dir()
     return _xdg("XDG_DATA_HOME", ".local/share") / "byte"
 
 
 def config_dir():
+    if sys.platform in ("win32", "darwin"):
+        return _app_dir()
     return _xdg("XDG_CONFIG_HOME", ".config") / "byte"
 
 
@@ -68,11 +86,11 @@ class Config(dict):
     def __init__(self, path=None):
         self.path = Path(path) if path else config_dir() / "config.json"
         try:
-            loaded = json.loads(self.path.read_text())
+            loaded = json.loads(self.path.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             loaded = {}
         super().__init__(_merge(DEFAULTS, loaded))
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self, indent=2, ensure_ascii=False))
+        self.path.write_text(json.dumps(self, indent=2, ensure_ascii=False), encoding="utf-8")

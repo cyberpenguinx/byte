@@ -41,7 +41,7 @@ def _all_skins():
             continue
         for f in sorted(folder.glob("*.json")):
             try:
-                skins[f.stem] = json.loads(f.read_text())
+                skins[f.stem] = json.loads(f.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
     return skins
@@ -112,7 +112,7 @@ def load_skin(skin_id):
     else:
         raise ValueError(f"skin '{skin_id}' non trovata")
     try:
-        data = json.loads(f.read_text())
+        data = json.loads(f.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         raise ValueError(f"{f.name}: JSON non valido ({e})") from e
     base_palette, base_frames = PALETTE, FRAMES

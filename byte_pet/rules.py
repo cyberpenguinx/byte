@@ -26,7 +26,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import time
@@ -37,6 +36,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .assistant import parse_duration
 from .config import config_dir, data_dir
+from .system import battery, open_target, shell_command
 
 TRIGGERS = {
     "avvio": "quando Byte si accende",
@@ -414,7 +414,7 @@ class Rules(QObject):
     # ---------- stato salvato: contatori e comandi approvati ----------
     def _load_state(self):
         try:
-            data = json.loads(self.state_path.read_text())
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             data = {}
         self.counters = {str(k): int(v) for k, v in data.get("contatori", {}).items()}
@@ -424,7 +424,7 @@ class Rules(QObject):
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.state_path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"contatori": self.counters, "comandi_approvati": sorted(self.approved)},
-                                  ensure_ascii=False, indent=1))
+                                  ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(self.state_path)
 
     # ---------- il file delle regole ----------
@@ -432,7 +432,7 @@ class Rules(QObject):
         """Crea il file con gli esempi, se non c'e' ancora."""
         if not self.path.exists():
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(EXAMPLE)
+            self.path.write_text(EXAMPLE, encoding="utf-8")
             os.chmod(self.path, 0o600)
         return self.path
 
@@ -444,7 +444,7 @@ class Rules(QObject):
             return
         self._mtime = st.st_mtime
         try:
-            data = tomllib.loads(self.path.read_text())
+            data = tomllib.loads(self.path.read_text(encoding="utf-8"))
             raw = data.get("regola", [])
             if not isinstance(raw, list):
                 raise ValueError("scrivi ogni regola sotto [[regola]]")
@@ -472,6 +472,8 @@ class Rules(QObject):
             st = self.path.stat()
         except OSError:
             return False
+        if not hasattr(os, "getuid"):
+            return True  # Windows: %APPDATA% e' gia' privata del tuo utente
         return st.st_uid == os.getuid() and not (st.st_mode & (stat.S_IWGRP | stat.S_IWOTH))
 
     @staticmethod
@@ -621,13 +623,7 @@ class Rules(QObject):
             self.run_by_name(a["esegui_regola"], event, depth + 1)
 
     def _open(self, target):
-        target = str(target)
-        if not re.match(r"^(https?|mailto):", target):
-            target = str(_expand(target))
-        opener = shutil.which("gio") and ["gio", "open"] or shutil.which("xdg-open") and ["xdg-open"]
-        if opener:
-            subprocess.Popen(opener + [target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True)
+        open_target(target)
 
     def _command(self, rule, a, event):
         cmd = str(a["comando"])
@@ -643,10 +639,9 @@ class Rules(QObject):
                    BYTE_TESTO=str(event.get("testo") or ""))
         say = a.get("dici_risultato")
         try:
-            proc = subprocess.Popen(["/bin/sh", "-c", cmd], env=env, stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen(**shell_command(cmd), env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE if say else subprocess.DEVNULL,
-                                    stderr=subprocess.STDOUT if say else subprocess.DEVNULL,
-                                    start_new_session=True, text=True)
+                                    stderr=subprocess.STDOUT if say else subprocess.DEVNULL, text=True)
         except OSError as e:
             self.message.emit(f"«{rule.name}»: non riesco a eseguire il comando ({e})")
             return
@@ -726,7 +721,7 @@ class Rules(QObject):
         st = self._desktop_state()
         f = st.get("focus")
         app = f["app"] if f else None
-        from .attention import category, media_matches
+        from .attention import category
         prev = self._prev
         if "app" in prev and app != prev["app"]:
             if prev["app"]:
@@ -766,28 +761,7 @@ class Rules(QObject):
 
     @staticmethod
     def _battery():
-        """(percentuale, in carica) oppure (None, None) se non c'e' una batteria."""
-        base = Path("/sys/class/power_supply")
-        try:
-            for p in sorted(base.iterdir()):
-                if (p / "capacity").exists() and (p / "type").read_text().strip() == "Battery":
-                    level = int((p / "capacity").read_text().strip())
-                    status = (p / "status").read_text().strip()
-                    charging = status in ("Charging", "Full") or Rules._on_ac(base)
-                    return level, charging
-        except (OSError, ValueError):
-            pass
-        return None, None
-
-    @staticmethod
-    def _on_ac(base):
-        for p in base.iterdir():
-            try:
-                if (p / "type").read_text().strip() == "Mains" and (p / "online").read_text().strip() == "1":
-                    return True
-            except OSError:
-                continue
-        return False
+        return battery()
 
     def _check_battery(self):
         level, charging = self._battery()

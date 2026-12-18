@@ -12,21 +12,34 @@ Tre modalita':
 import re
 import time
 
+# Nomi delle app: Linux (WM_CLASS), Windows (nome del programma senza .exe) e macOS (nome dell'app).
 CATEGORIES = {
-    "code": ["code", "code-oss", "vscodium", "codium", "cursor", "jetbrains", "sublime_text", "emacs",
-             "gvim", "neovide", "zed", "kate", "gnome-builder", "android-studio", "geany"],
+    "code": ["code", "code-oss", "vscodium", "codium", "cursor", "jetbrains", "sublime_text", "sublime text",
+             "emacs", "gvim", "neovide", "zed", "kate", "gnome-builder", "android-studio", "android studio",
+             "geany", "xcode", "devenv", "notepad++", "pycharm", "idea", "intellij", "webstorm", "clion",
+             "rider", "goland", "phpstorm", "rustrover", "nova", "bbedit"],
     "terminal": ["gnome-terminal", "org.gnome.console", "kgx", "kitty", "alacritty", "wezterm", "konsole",
-                 "tilix", "ptyxis", "foot", "xterm"],
+                 "tilix", "ptyxis", "foot", "xterm", "terminal", "iterm2", "windowsterminal", "cmd",
+                 "powershell", "pwsh", "warp", "ghostty", "hyper", "mintty", "conhost"],
     "office": ["libreoffice", "soffice", "onlyoffice", "obsidian", "notion", "papers", "evince", "okular",
-               "zotero", "thunderbird", "texstudio", "lyx", "xournal"],
+               "zotero", "thunderbird", "texstudio", "lyx", "xournal", "winword", "excel", "powerpnt",
+               "onenote", "outlook", "microsoft word", "microsoft excel", "microsoft powerpoint",
+               "microsoft outlook", "microsoft onenote", "pages", "numbers", "keynote", "acrobat", "acrord32",
+               "sumatrapdf", "mail", "notes"],
     "design": ["gimp", "inkscape", "krita", "blender", "figma", "darktable", "kdenlive", "freecad",
-               "shotcut", "audacity", "ardour"],
-    "browser": ["firefox", "chromium", "google-chrome", "brave", "vivaldi", "microsoft-edge", "librewolf",
-                "epiphany", "zen", "opera"],
+               "shotcut", "audacity", "ardour", "photoshop", "adobe photoshop", "illustrator",
+               "adobe illustrator", "affinity", "pixelmator", "sketch", "resolve", "davinci resolve",
+               "adobe premiere", "premiere", "final cut pro", "logic pro", "garageband", "fl64", "ableton"],
+    "browser": ["firefox", "chromium", "google-chrome", "google chrome", "chrome", "brave", "vivaldi",
+                "microsoft-edge", "microsoft edge", "msedge", "librewolf", "epiphany", "zen", "opera",
+                "safari", "arc", "orion"],
     "video": ["mpv", "vlc", "totem", "celluloid", "smplayer", "kodi", "stremio", "showtime", "haruna",
-              "spotify"],
-    "game": ["steam_app", "steam", "lutris", "heroic", "minecraft", "retroarch", "itch"],
-    "chat": ["discord", "telegram", "slack", "signal", "element", "whatsapp", "teams"],
+              "spotify", "iina", "quicktime player", "potplayer", "mpc-hc", "mpc-be", "tv", "music",
+              "music.ui", "video.ui", "infuse"],
+    "game": ["steam_app", "steam", "lutris", "heroic", "minecraft", "retroarch", "itch", "epicgameslauncher",
+             "battle.net", "riotclient", "gog galaxy", "galaxyclient"],
+    "chat": ["discord", "telegram", "slack", "signal", "element", "whatsapp", "teams", "ms-teams",
+             "microsoft teams", "messages", "zoom", "zoom.us", "skype"],
 }
 WORK = {"code", "terminal", "office", "design"}
 
@@ -133,6 +146,9 @@ class Attention:
         return mode
 
     def _watching_video(self, st, knows_focus, cat):
+        if knows_focus and not st.get("media_known", True):
+            # Windows e macOS: non sappiamo cosa suona, ma un player in primo piano basta
+            return cat == "video"
         if knows_focus:
             # e' un video solo se l'app in primo piano sta davvero riproducendo qualcosa
             f = st.get("focus")
