@@ -55,6 +55,8 @@ from .system import desktop_notification, play_alarm_sound, play_sound  # noqa: 
 
 def show_on_all_spaces_mac(widget):
     """macOS: Byte su tutte le Scrivanie (Spaces), anche sopra le app a schermo intero."""
+    if QGuiApplication.platformName() != "cocoa":
+        return  # winId() e' una NSView solo con il plugin cocoa (non nei test "offscreen")
     try:
         import objc
         from AppKit import NSWindowCollectionBehaviorCanJoinAllSpaces, NSWindowCollectionBehaviorFullScreenAuxiliary
