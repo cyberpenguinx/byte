@@ -7,6 +7,7 @@ Una skin e' un file JSON in una di queste cartelle:
 Formato:
   {
     "name": "Nome visibile",
+    "name_en": "Name in English",  # opzionale
     "author": "chi l'ha fatta",
     "palette": {"B": "#123456"},          # opzionale: colori da sostituire o aggiungere
     "frames": {"idle": ["....16 righe da 16 caratteri...."]},  # opzionale
@@ -24,6 +25,7 @@ import json
 from pathlib import Path
 
 from .config import data_dir
+from .i18n import localized_name
 from .sprites import ANCHORS, FRAMES, PALETTE, check_grid
 
 BUILTIN_DIR = Path(__file__).parent / "skins"
@@ -60,12 +62,20 @@ def in_season(season, today=None):
     return now >= start or now <= end  # a cavallo di Capodanno
 
 
+BYTE_INFO = {"name": "Byte (classico)", "name_en": "Byte (classic)"}
+
+
+def skin_info(skin_id):
+    """I dati JSON di una skin (per Byte, solo il nome)."""
+    return BYTE_INFO if skin_id == "byte" else _all_skins().get(skin_id, {})
+
+
 def list_skins():
     """Skin sceglibili dal menu: {id: nome visibile}, con Byte sempre per primo."""
-    skins = {"byte": "Byte (classico)"}
+    skins = {"byte": localized_name(BYTE_INFO)}
     for sid, data in _all_skins().items():
         if "season" not in data:
-            skins[sid] = data.get("name", sid)
+            skins[sid] = localized_name(data, sid)
     return skins
 
 

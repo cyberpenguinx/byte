@@ -1,8 +1,10 @@
 # 🐧 Byte
 
+**Italiano** · [English](README.en.md)
+
 **Un pinguino in pixel art che vive sul tuo desktop, impara a conoscerti e sa quando farsi da parte.**
 
-Funziona su **Linux**, **Windows** e **macOS**.
+Funziona su **Linux**, **Windows** e **macOS**, in **italiano** e in **inglese**.
 
 [![CI](https://github.com/cyberpenguinx/byte/actions/workflows/ci.yml/badge.svg)](https://github.com/cyberpenguinx/byte/actions/workflows/ci.yml)
 
@@ -55,6 +57,12 @@ python3 -m venv .venv
 .venv/bin/pip install -e .
 .venv/bin/byte-pet
 ```
+
+### Lingua
+
+Byte parla italiano se il sistema è in italiano, se no inglese.
+Per sceglierla tu: *Click destro → Impostazioni → Lingua / Language*.
+I comandi li capisce in tutte e due le lingue, qualunque sia quella in cui parla.
 
 ### Su GNOME: l'estensione «Byte helper» (consigliata)
 
@@ -110,6 +118,8 @@ Con le regole programmi Byte: **quando** succede qualcosa, **se** valgono certe 
 Sono pezzi semplici, come leve, comparatori e pistoni, ma con i contatori, le attese e le regole che ne accendono altre ci costruisci quasi tutto.
 
 *Click destro → Regole → Apri il file delle regole* crea `~/.config/byte/regole.toml` con qualche esempio. Modificalo, salva, e Byte lo rilegge subito. Se sbagli qualcosa te lo dice e intanto continua a usare le regole di prima.
+
+Le regole si possono scrivere anche in inglese (`[[rule]]`, `when`, `then`, `say`...): l'elenco completo è nel [README in inglese](README.en.md#rules-byte-like-redstone).
 
 ```toml
 [[regola]]
@@ -287,6 +297,7 @@ Per farne una tua, metti un file JSON in `~/.local/share/byte/skins/`:
 ```json
 {
   "name": "Il mio pinguino",
+  "name_en": "My penguin",
   "author": "tu",
   "palette": {"B": "#3a2e6e", "O": "#ff6fa8"},
   "frames": {}
@@ -339,6 +350,7 @@ Poi attiva *Impostazioni → Frasi con IA locale*. Byte parla **solo** con un se
 - Mai titoli delle finestre, testo, tasti premuti o schermate.
 - Memoria in un JSON leggibile. La vedi con *Cosa ricordi?* e la cancelli con *Dimentica tutto*.
 - Su Windows e macOS Byte legge solo il nome del programma in primo piano e la posizione delle finestre: su macOS questo non richiede nessun permesso speciale (né «Registrazione dello schermo» né «Accessibilità»).
+- Le regole fanno solo quello che scrivi tu nel tuo file, e i comandi partono solo dopo che li hai approvati.
 
 Dove stanno i file di Byte (impostazioni, memoria, regole):
 
@@ -347,7 +359,6 @@ Dove stanno i file di Byte (impostazioni, memoria, regole):
 | Linux | `~/.config/byte/` e `~/.local/share/byte/` |
 | macOS | `~/Library/Application Support/Byte/` |
 | Windows | `%APPDATA%\Byte\` |
-- Le regole fanno solo quello che scrivi tu nel tuo file, e i comandi partono solo dopo che li hai approvati.
 
 ## Avvio automatico
 
@@ -373,6 +384,8 @@ byte_pet/
   watch_mac.py    macOS: app e finestre con Quartz (pyobjc)
   system.py       suoni, notifiche, batteria, aprire file: per ogni sistema
   attention.py    quando farsi da parte (dormire in un angolo o sparire)
+  i18n.py         lingua (italiano o inglese)
+  lang_en.py      i testi in inglese
   llm.py          frasi da Ollama (facoltativo)
   assistant.py    timer, promemoria, lista, note, calcoli
   accessories.py  accessori su qualsiasi personaggio
@@ -387,6 +400,8 @@ packaging/flatpak/  manifest, icone, scheda per gli store
 packaging/pyinstaller/  ricetta per Byte.exe e Byte.app
 tests/            test (girano su Linux, Windows e macOS a ogni push)
 ```
+
+Per aggiungere una frase: scrivila in italiano dentro `_()` e mettine la traduzione in [`lang_en.py`](byte_pet/lang_en.py); un test controlla che non ne manchi nessuna.
 
 Per costruire i pacchetti da solo: `pip install . pyinstaller && pyinstaller --noconfirm packaging/pyinstaller/byte.spec`.
 Per i test: `pip install -e ".[test]" && pytest`.
@@ -412,3 +427,4 @@ Per i test: `pip install -e ".[test]" && pytest`.
 - [x] Timer ricorrenti (con le regole: `quando = "ora"`)
 - [ ] Editor grafico delle regole, con i blocchi da collegare
 - [ ] Altri accessori della community
+- [ ] Altre lingue

@@ -12,11 +12,13 @@ from urllib.parse import urlparse
 
 from PySide6.QtCore import QObject, Signal
 
+from .i18n import _, is_english
+
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 PROMPT = (
     "Sei Byte, un piccolo pinguino in pixel art che vive sul desktop di qualcuno. "
-    "Scrivi UNA sola frase brevissima (massimo 8 parole), in italiano, tenera e spiritosa, "
+    "Scrivi UNA sola frase brevissima (massimo 8 parole), in {lang}, tenera e spiritosa, "
     "senza virgolette, senza emoji, senza spiegazioni.\n"
     "Contesto: sono le {time}; il tuo umore: {mood}; stai {action}; "
     "l'umano sta usando: {app}."
@@ -39,7 +41,7 @@ class LocalLLM(QObject):
     def _url(self, path):
         base = self.cfg["llm"].get("url", "http://localhost:11434").rstrip("/")
         if urlparse(base).hostname not in LOCAL_HOSTS:
-            raise ValueError("per privacy Byte parla solo con un server locale (localhost)")
+            raise ValueError(_("per privacy Byte parla solo con un server locale (localhost)"))
         return base + path
 
     def check(self):
@@ -50,18 +52,19 @@ class LocalLLM(QObject):
                     models = [m["name"] for m in json.load(r).get("models", [])]
                 want = self.cfg["llm"]["model"]
                 if not any(m == want or m.startswith(want + ":") or want.startswith(m) for m in models):
-                    self.status.emit(f"Non trovo il modello {want}. Prova: ollama pull {want}")
+                    self.status.emit(_("Non trovo il modello {m}. Prova: ollama pull {m}", m=want))
                 else:
                     self.status.emit("ok")
             except (urllib.error.URLError, OSError, ValueError) as e:
-                self.status.emit(f"Ollama non risponde ({e})")
+                self.status.emit(_("Ollama non risponde ({e})", e=e))
         threading.Thread(target=run, daemon=True).start()
 
     def ask(self, mood, action, app):
         if not self.enabled or self._busy:
             return
         self._busy = True
-        prompt = PROMPT.format(time=time.strftime("%H:%M"), mood=mood, action=action, app=app or "niente di speciale")
+        prompt = PROMPT.format(time=time.strftime("%H:%M"), mood=mood, action=action, app=app or "niente di speciale",
+                               lang="inglese" if is_english() else "italiano")
 
         def run():
             try:

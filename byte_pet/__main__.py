@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .i18n import _, set_language
 from .system import IS_LINUX, IS_MAC, IS_WINDOWS, user_id
 
 SOCKET_NAME = f"byte-pet-{user_id()}"
@@ -32,7 +33,7 @@ def install_gnome_helper():
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(src, dest)
-    print(f"Estensione copiata in {dest}")
+    print(_("Estensione copiata in {dest}", dest=dest))
     if shutil.which("gnome-extensions"):
         r = subprocess.run(["gnome-extensions", "enable", HELPER_UUID], capture_output=True, text=True)
         ok, err = r.returncode == 0, r.stderr.strip()
@@ -41,10 +42,10 @@ def install_gnome_helper():
                             "--object-path", "/org/gnome/Shell/Extensions",
                             "--method", "org.gnome.Shell.Extensions.EnableExtension", HELPER_UUID],
                            capture_output=True, text=True) if shutil.which("gdbus") else None
-        ok, err = (r is not None and r.returncode == 0), (r.stderr.strip() if r else "gdbus non trovato")
-    print("Estensione attivata." if ok else f"Non sono riuscito ad attivarla subito: {err}")
-    print("Su Wayland GNOME carica le estensioni nuove solo dopo aver fatto logout e login.")
-    print(f"Dopo il login, se serve: gnome-extensions enable {HELPER_UUID}")
+        ok, err = (r is not None and r.returncode == 0), (r.stderr.strip() if r else _("gdbus non trovato"))
+    print(_("Estensione attivata.") if ok else _("Non sono riuscito ad attivarla subito: {err}", err=err))
+    print(_("Su Wayland GNOME carica le estensioni nuove solo dopo aver fatto logout e login."))
+    print(_("Dopo il login, se serve: gnome-extensions enable {uuid}", uuid=HELPER_UUID))
 
 
 def send(command):
@@ -72,7 +73,7 @@ def serve(pet, app):
         def on_ready():
             cmd = bytes(conn.readAll()).decode().strip()
             if cmd == "quit":
-                conn.write(b"Ciao ciao!\n")
+                conn.write(_("Ciao ciao!").encode() + b"\n")
                 conn.flush()
                 app.quit()
             else:
@@ -98,20 +99,22 @@ def hide_dock_icon():
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="byte-pet", description="Byte, il pinguino che vive sul desktop.")
+    from .config import Config
+    set_language(Config().get("language", "auto"))
+    parser = argparse.ArgumentParser(prog="byte-pet", description=_("Byte, il pinguino che vive sul desktop."))
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--status", action="store_true", help="mostra cosa sta facendo Byte e perché")
-    group.add_argument("--show", action="store_true", help="interrompe la sessione di concentrazione")
-    group.add_argument("--quit", action="store_true", help="chiude Byte")
+    group.add_argument("--status", action="store_true", help=_("mostra cosa sta facendo Byte e perché"))
+    group.add_argument("--show", action="store_true", help=_("interrompe la sessione di concentrazione"))
+    group.add_argument("--quit", action="store_true", help=_("chiude Byte"))
     group.add_argument("--autostart", choices=["on", "off"],
-                       help="fa partire Byte da solo quando entri nel desktop (on) o no (off)")
+                       help=_("fa partire Byte da solo quando entri nel desktop (on) o no (off)"))
     group.add_argument("--install-gnome-helper", action="store_true",
-                       help="installa l'estensione GNOME per vedere app e finestre")
+                       help=_("installa l'estensione GNOME per vedere app e finestre"))
     args = parser.parse_args()
 
     if args.install_gnome_helper:
         if not IS_LINUX:
-            print("L'estensione GNOME serve solo su Linux.")
+            print(_("L'estensione GNOME serve solo su Linux."))
             return
         install_gnome_helper()
         return
@@ -119,9 +122,9 @@ def main():
         from .autostart import autostart_command, set_autostart
         f = set_autostart(args.autostart == "on")
         if args.autostart == "on":
-            print(f"Avvio automatico attivo: {f}\nAll'accesso parte: {autostart_command()}")
+            print(_("Avvio automatico attivo: {f}", f=f) + "\n" + _("All'accesso parte: {cmd}", cmd=autostart_command()))
         else:
-            print("Avvio automatico disattivato.")
+            print(_("Avvio automatico disattivato."))
         return
 
     # Su Wayland le finestre non possono posizionarsi da sole: usiamo XWayland.
@@ -133,7 +136,7 @@ def main():
     if IS_LINUX or IS_WINDOWS:
         os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
     if IS_LINUX and os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
-        print("Byte ha bisogno di XWayland (manca DISPLAY): senza, su Wayland non può muoversi.", file=sys.stderr)
+        print(_("Byte ha bisogno di XWayland (manca DISPLAY): senza, su Wayland non può muoversi."), file=sys.stderr)
 
     from PySide6.QtWidgets import QApplication
 
@@ -143,10 +146,10 @@ def main():
     command = "status" if args.status else "show" if args.show else "quit" if args.quit else None
     reply = send(command or "show")
     if reply is not None:
-        print(reply if command != "show" and command else "Byte è già sveglio.\n" + reply)
+        print(reply if command != "show" and command else _("Byte è già sveglio.") + "\n" + reply)
         return
     if command:
-        print("Byte non è in esecuzione.")
+        print(_("Byte non è in esecuzione."))
         return
 
     from .pet import BytePet

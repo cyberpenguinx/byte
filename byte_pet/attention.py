@@ -12,6 +12,8 @@ Tre modalita':
 import re
 import time
 
+from .i18n import _
+
 # Nomi delle app: Linux (WM_CLASS), Windows (nome del programma senza .exe) e macOS (nome dell'app).
 CATEGORIES = {
     "code": ["code", "code-oss", "vscodium", "codium", "cursor", "jetbrains", "sublime_text", "sublime text",
@@ -128,20 +130,20 @@ class Attention:
 
         # di solito invece di sparire va a dormire in un angolo, cosi' ti fa compagnia lo stesso
         away = "nap" if cfg.get("nap_instead_of_hiding", True) else "hidden"
-        app = (f["app"] if f else None) or "una app"
+        app = (f["app"] if f else None) or _("una app")
         mode, reason = "normal", ""
         if self.focus_session_left() > 0:
-            mode, reason = away, "sessione di concentrazione"
+            mode, reason = away, _("sessione di concentrazione")
         elif cfg["hide_on_fullscreen"] and f and f.get("fullscreen"):
-            mode, reason = away, f"{app} è a schermo intero"
+            mode, reason = away, _("{app} è a schermo intero", app=app)
         elif cat == "game":
-            mode, reason = away, f"stai giocando ({app})"
+            mode, reason = away, _("stai giocando ({app})", app=app)
         elif cfg["hide_on_video"] and self._watching_video(st, knows_focus, cat):
-            mode, reason = away, f"c'è un video ({app})"
+            mode, reason = away, _("c'è un video ({app})", app=app)
         elif st.get("dnd") and cfg["hide_on_dnd"]:
-            mode, reason = away, "Non disturbare è attivo"
+            mode, reason = away, _("Non disturbare è attivo")
         elif cfg["quiet_while_working"] and self.work_minutes() >= cfg["work_minutes_before_quiet"]:
-            mode, reason = ("nap" if away == "nap" else "quiet"), f"stai lavorando ({app})"
+            mode, reason = ("nap" if away == "nap" else "quiet"), _("stai lavorando ({app})", app=app)
         self.mode, self.reason = mode, reason
         return mode
 

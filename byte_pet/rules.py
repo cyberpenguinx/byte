@@ -16,6 +16,8 @@ Esempio:
       { timer = "50 min", etichetta = "pausa" },
     ]
 
+Si possono scrivere anche in inglese ([[rule]], when, if, then, say...): vedi EN_KEYS.
+
 Sicurezza: le azioni «comando» girano solo dopo che le hai approvate una per una
 (Byte te le mostra e ricorda cosa hai approvato), e solo se il file delle regole e'
 tuo e nessun altro puo' modificarlo.
@@ -36,6 +38,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .assistant import parse_duration
 from .config import config_dir, data_dir
+from .i18n import _, is_english
 from .system import battery, open_target, shell_command
 
 TRIGGERS = {
@@ -80,7 +83,63 @@ ACTIONS = {
     "esegui_regola": "accende un'altra regola per nome",
 }
 
-DAYS = {"lun": 0, "mar": 1, "mer": 2, "gio": 3, "ven": 4, "sab": 5, "dom": 6}
+DAYS = {"lun": 0, "mar": 1, "mer": 2, "gio": 3, "ven": 4, "sab": 5, "dom": 6,
+        "mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+# Le regole in inglese: ogni parola inglese diventa quella italiana prima di leggere la regola.
+EN_KEYS = {
+    "name": "nome", "when": "quando", "if": "se", "then": "allora", "enabled": "attiva",
+    "at": "alle", "minutes": "minuti", "category": "categoria", "after_minutes": "dopo_minuti",
+    "phrases": "frasi", "words": "parole", "label": "etichetta", "folder": "cartella",
+    "extension": "estensione", "below": "sotto", "counter": "contatore", "reaches": "arriva_a",
+    "hours": "ore", "days": "giorni", "do_not_disturb": "non_disturbare", "dnd": "non_disturbare",
+    "charging": "in_carica",
+    "say": "dici", "seconds": "secondi", "jump": "salta", "party": "festa", "sleep": "dormi", "wake": "sveglia",
+    "other_screen": "vai_schermo", "accessory": "accessorio", "sound": "suono", "notify": "notifica",
+    "title": "titolo", "open": "apri", "command": "comando", "say_result": "dici_risultato", "add": "aggiungi",
+    "set": "imposta", "wait": "aspetta", "run_rule": "esegui_regola",
+}
+EN_TRIGGERS = {
+    "start": "avvio", "time": "ora", "every": "ogni", "leave_app": "lasci_app",
+    "playback_start": "riproduzione_inizia", "playback_stop": "riproduzione_finisce",
+    "dnd_on": "non_disturbare_attivo", "dnd_off": "non_disturbare_spento", "away": "vai_via", "back": "torni",
+    "phrase": "frase", "timer_done": "timer_scaduto", "new_file": "file_nuovo", "battery_low": "batteria_bassa",
+    "charger_connected": "carica_collegata", "charger_disconnected": "carica_scollegata", "counter": "contatore",
+    "manual": "manuale",
+}
+IT_TRIGGERS = {v: k for k, v in EN_TRIGGERS.items()}
+EN_PLACEHOLDERS = {"time": "ora", "date": "data", "label": "etichetta", "minutes": "minuti",
+                   "battery": "batteria", "text": "testo"}
+
+
+def _from_english(d):
+    """Traduce le chiavi inglesi di una tabella (e delle sue sotto-tabelle se/allora)."""
+    if not isinstance(d, dict):
+        return d
+    out = {}
+    for k, v in d.items():
+        out[EN_KEYS.get(k, k)] = v
+    if isinstance(out.get("quando"), str):
+        out["quando"] = EN_TRIGGERS.get(out["quando"], out["quando"])
+    if isinstance(out.get("se"), dict):
+        out["se"] = _from_english(out["se"])
+    if isinstance(out.get("allora"), list):
+        out["allora"] = [_from_english(a) for a in out["allora"]]
+    elif isinstance(out.get("allora"), dict):
+        out["allora"] = _from_english(out["allora"])
+    return out
+
+
+def trigger_names():
+    """I nomi degli ingressi nella lingua scelta (per i messaggi di errore)."""
+    return [IT_TRIGGERS.get(t, t) for t in TRIGGERS] if is_english() else list(TRIGGERS)
+
+
+def action_names():
+    if is_english():
+        back = {v: k for k, v in EN_KEYS.items()}
+        return [back.get(a, a) for a in ACTIONS]
+    return list(ACTIONS)
 MAX_CHAIN = 10            # quante regole si possono accendere a catena
 MAX_FIRES_PER_MINUTE = 60  # protezione dai circuiti che si accendono da soli all'infinito
 COMMAND_TIMEOUT = 60
@@ -162,8 +221,88 @@ allora = [
 '''
 
 
-def rules_file():
-    return config_dir() / "regole.toml"
+EXAMPLE_EN = '''# Byte's rules: "when X happens, if Y, then do Z".
+# Save the file and Byte reloads it by itself. Full list: README, "Rules" section.
+#
+# when = start, time, every, app, leave_app, playback_start, playback_stop, dnd_on, dnd_off,
+#        away, back, click, phrase, timer_done, new_file, battery_low, charger_connected,
+#        charger_disconnected, counter, manual
+# if   = { hours = "9-18", days = "mon-fri", app = "firefox", counter = "coffee >= 3", dnd = false }
+# then = say, jump, party, sleep, wake, other_screen, accessory, skin, sound, notify,
+#        timer, open, command, counter, wait, run_rule
+#
+# In phrases you can use {time}, {date}, {app}, {file}, {label}, {minutes}, {battery}
+# and {counter:name}.
+
+[[rule]]
+name = "Good morning"
+when = "phrase"
+phrases = ["good morning", "hi byte"]
+then = [
+  { party = true },
+  { say = "Good morning! It's {time}. I've seen you {counter:greetings} times today." },
+  { counter = "greetings", add = 1 },
+]
+
+[[rule]]
+name = "Lunch break"
+when = "time"
+at = "13:00"
+if = { days = "mon-fri" }
+then = [
+  { jump = 3 },
+  { say = "It's one o'clock: lunch break!", seconds = 8 },
+]
+
+[[rule]]
+name = "Coffee"
+when = "phrase"
+words = ["coffee"]
+then = [
+  { counter = "coffee", add = 1 },
+  { say = "Coffee number {counter:coffee} today. Noted!" },
+]
+
+[[rule]]
+name = "Too much coffee"
+when = "counter"
+counter = "coffee"
+reaches = 4
+then = [ { say = "Four coffees?! That's enough, have some water 💧", seconds = 6 } ]
+
+[[rule]]
+name = "Reset coffees at midnight"
+when = "time"
+at = "00:00"
+then = [ { counter = "coffee", set = 0 } ]
+
+[[rule]]
+name = "Battery"
+when = "battery_low"
+below = 15
+then = [
+  { jump = 2 },
+  { say = "I'm hungry! Battery at {battery}%: plug in the charger!", seconds = 8 },
+]
+
+# An example with a command (you approve it the first time you save it).
+# Remove the # in front of the lines to try it.
+#
+# [[rule]]
+# name = "Free space"
+# when = "phrase"
+# phrases = ["how much space do i have"]
+# then = [ { command = "df -h --output=avail / | tail -1", say_result = true } ]
+'''
+
+
+def rules_file(folder=None):
+    """regole.toml (o rules.toml, se lo hai gia' o se Byte parla inglese)."""
+    folder = Path(folder) if folder else config_dir()
+    for name in ("regole.toml", "rules.toml"):
+        if (folder / name).exists():
+            return folder / name
+    return folder / ("rules.toml" if is_english() else "regole.toml")
 
 
 def _state_file():
@@ -188,7 +327,7 @@ def _parse_days(spec):
         if "-" in part:
             a, b = [x.strip()[:3] for x in part.split("-", 1)]
             if a not in DAYS or b not in DAYS:
-                raise ValueError(f"giorni: non capisco «{part}» (usa lun, mar, mer, gio, ven, sab, dom)")
+                raise ValueError(_("giorni: non capisco «{part}» (usa lun, mar, mer, gio, ven, sab, dom)", part=part))
             i = DAYS[a]
             while True:
                 days.add(i)
@@ -198,7 +337,7 @@ def _parse_days(spec):
         elif part:
             part = part[:3]
             if part not in DAYS:
-                raise ValueError(f"giorni: non capisco «{part}» (usa lun, mar, mer, gio, ven, sab, dom)")
+                raise ValueError(_("giorni: non capisco «{part}» (usa lun, mar, mer, gio, ven, sab, dom)", part=part))
             days.add(DAYS[part])
     return days
 
@@ -206,14 +345,14 @@ def _parse_days(spec):
 def _parse_clock(text):
     m = re.fullmatch(r"\s*(\d{1,2})(?:[:.](\d{2}))?\s*", str(text))
     if not m or int(m.group(1)) > 24 or int(m.group(2) or 0) > 59:
-        raise ValueError(f"orario non valido: «{text}» (usa per esempio \"13:00\")")
+        raise ValueError(_("orario non valido: «{text}» (usa per esempio \"13:00\")", text=text))
     return int(m.group(1)) * 60 + int(m.group(2) or 0)
 
 
 def _parse_hours(spec):
     """'9-18' o '9:30-18:00' -> (minuto inizio, minuto fine)."""
     if "-" not in str(spec):
-        raise ValueError(f"ore: scrivi un intervallo come \"9-18\", non «{spec}»")
+        raise ValueError(_("ore: scrivi un intervallo come \"9-18\", non «{spec}»", spec=spec))
     a, b = str(spec).split("-", 1)
     return _parse_clock(a), _parse_clock(b)
 
@@ -224,7 +363,7 @@ _COND_RE = re.compile(r"^\s*(.+?)\s*(>=|<=|==|!=|>|<|=)\s*(-?\d+)\s*$")
 def _parse_counter_cond(spec):
     m = _COND_RE.match(str(spec))
     if not m:
-        raise ValueError(f"contatore: scrivi per esempio \"caffè >= 3\", non «{spec}»")
+        raise ValueError(_("contatore: scrivi per esempio \"caffè >= 3\", non «{spec}»", spec=spec))
     op = "==" if m.group(2) == "=" else m.group(2)
     return m.group(1), op, int(m.group(3))
 
@@ -241,7 +380,7 @@ def _seconds(value):
         return float(text)
     secs, _rest = parse_duration(text)
     if not secs:
-        raise ValueError(f"durata non valida: «{value}» (usa per esempio 30, \"10 min\" o \"1 ora\")")
+        raise ValueError(_("durata non valida: «{value}» (usa per esempio 30, \"10 min\" o \"1 ora\")", value=value))
     return float(secs)
 
 
@@ -251,24 +390,27 @@ def _expand(path):
 
 class Rule:
     def __init__(self, data, index):
+        data = _from_english(data)
         self.raw = data
-        self.name = str(data.get("nome") or f"regola {index + 1}")
+        self.name = str(data.get("nome") or _("regola {n}", n=index + 1))
         self.trigger = data.get("quando")
         if self.trigger not in TRIGGERS:
-            raise ValueError(f"«{self.name}»: quando = \"{self.trigger}\" non esiste. "
-                             f"Scegli tra: {', '.join(TRIGGERS)}")
+            raise ValueError(_("«{name}»: quando = \"{t}\" non esiste. Scegli tra: {names}",
+                               name=self.name, t=self.trigger, names=", ".join(trigger_names())))
         self.enabled = data.get("attiva", True)
         self.cond = data.get("se", {}) or {}
         if not isinstance(self.cond, dict):
-            raise ValueError(f"«{self.name}»: «se» deve essere una tabella, es. se = {{ ore = \"9-18\" }}")
+            raise ValueError(_("«{name}»: «se» deve essere una tabella, es. se = {{ ore = \"9-18\" }}",
+                               name=self.name))
         self.actions = data.get("allora", [])
         if isinstance(self.actions, dict):
             self.actions = [self.actions]
         if not isinstance(self.actions, list) or not self.actions:
-            raise ValueError(f"«{self.name}»: manca «allora» (cosa deve fare Byte)")
+            raise ValueError(_("«{name}»: manca «allora» (cosa deve fare Byte)", name=self.name))
         for a in self.actions:
             if not isinstance(a, dict) or not any(k in ACTIONS for k in a):
-                raise ValueError(f"«{self.name}»: azione non valida {a!r}. Azioni: {', '.join(ACTIONS)}")
+                raise ValueError(_("«{name}»: azione non valida {a}. Azioni: {names}",
+                                   name=self.name, a=repr(a), names=", ".join(action_names())))
         self._check()
 
     def _check(self):
@@ -280,13 +422,13 @@ class Rule:
             if self.trigger == "ogni":
                 self.every = float(d["minuti"]) * 60
                 if self.every < 60:
-                    raise ValueError("minuti deve essere almeno 1")
+                    raise ValueError(_("minuti deve essere almeno 1"))
             if self.trigger == "file_nuovo":
                 d["cartella"]
             if self.trigger == "contatore":
                 d["contatore"], int(d["arriva_a"])
             if self.trigger == "frase" and not (d.get("frasi") or d.get("parole")):
-                raise ValueError("scrivi frasi = [...] oppure parole = [...]")
+                raise ValueError(_("scrivi frasi = [...] oppure parole = [...]"))
             if "ore" in c:
                 self.hours = _parse_hours(c["ore"])
             if "giorni" in c:
@@ -300,7 +442,12 @@ class Rule:
                 if "aspetta" in a:
                     _seconds(a["aspetta"])
         except KeyError as e:
-            raise ValueError(f"«{self.name}»: con quando = \"{self.trigger}\" serve anche {e.args[0]} = ...") from None
+            key, t = e.args[0], self.trigger
+            if is_english():
+                key = {v: k for k, v in EN_KEYS.items()}.get(key, key)
+                t = IT_TRIGGERS.get(t, t)
+            raise ValueError(_("«{name}»: con quando = \"{t}\" serve anche {key} = ...",
+                               name=self.name, t=t, key=key)) from None
         except ValueError as e:
             raise ValueError(f"«{self.name}»: {e}") from None
 
@@ -432,7 +579,7 @@ class Rules(QObject):
         """Crea il file con gli esempi, se non c'e' ancora."""
         if not self.path.exists():
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(EXAMPLE, encoding="utf-8")
+            self.path.write_text(EXAMPLE_EN if is_english() else EXAMPLE, encoding="utf-8")
             os.chmod(self.path, 0o600)
         return self.path
 
@@ -446,11 +593,13 @@ class Rules(QObject):
         try:
             data = tomllib.loads(self.path.read_text(encoding="utf-8"))
             raw = data.get("regola", [])
-            if not isinstance(raw, list):
-                raise ValueError("scrivi ogni regola sotto [[regola]]")
+            raw_en = data.get("rule", [])
+            if not isinstance(raw, list) or not isinstance(raw_en, list):
+                raise ValueError(_("scrivi ogni regola sotto [[regola]]"))
+            raw = raw + raw_en
             rules = [Rule(r, i) for i, r in enumerate(raw)]
         except tomllib.TOMLDecodeError as e:
-            self.error = f"errore di scrittura nel file: {e}"
+            self.error = _("errore di scrittura nel file: {e}", e=e)
         except (ValueError, TypeError) as e:
             self.error = str(e)
         else:
@@ -461,10 +610,10 @@ class Rules(QObject):
             self._check_commands()
             if not quiet:
                 n = sum(r.enabled for r in rules)
-                self.message.emit(f"Regole aggiornate: {n} attive.")
+                self.message.emit(_("Regole aggiornate: {n} attive.", n=n))
             return
         if not quiet:
-            self.message.emit("Non capisco le regole: " + self.error)
+            self.message.emit(_("Non capisco le regole: {e}", e=self.error))
 
     def file_is_safe(self):
         """I comandi girano solo se il file e' tuo e nessun altro puo' scriverci."""
@@ -522,7 +671,7 @@ class Rules(QObject):
         for rule in self.rules:
             if rule.name.lower() == str(name).lower():
                 return self.run(rule, dict(event or {}, tipo="manuale"), depth=depth, check=False)
-        self.message.emit(f"Non trovo la regola «{name}».")
+        self.message.emit(_("Non trovo la regola «{name}».", name=name))
         return False
 
     def context(self):
@@ -534,7 +683,7 @@ class Rules(QObject):
 
     def run(self, rule, event, depth=0, check=True):
         if depth > MAX_CHAIN:
-            self.message.emit(f"Troppe regole a catena (fermo «{rule.name}»).")
+            self.message.emit(_("Troppe regole a catena (fermo «{name}»).", name=rule.name))
             return False
         if check and not rule.conditions_ok(self.context()):
             return False
@@ -544,7 +693,8 @@ class Rules(QObject):
             # circuito impazzito: si ferma da solo (e lo dice una volta sola)
             if now - self._warned_at > 60:
                 self._warned_at = now
-                self.message.emit(f"Troppe regole in un minuto: mi fermo un attimo (ultima: «{rule.name}»).")
+                self.message.emit(_("Troppe regole in un minuto: mi fermo un attimo (ultima: «{name}»).",
+                                     name=rule.name))
             return False
         self._fires.append(now)
         self.log = (self.log + [(time.strftime("%H:%M"), rule.name)])[-10:]
@@ -573,6 +723,9 @@ class Rules(QObject):
 
         def sub(m):
             key = m.group(1)
+            key = EN_PLACEHOLDERS.get(key, key)
+            if key.startswith("counter:"):
+                key = "contatore:" + key.split(":", 1)[1]
             if key.startswith("contatore:"):
                 return str(self.counters.get(key.split(":", 1)[1], 0))
             return values.get(key, m.group(0))
@@ -628,10 +781,10 @@ class Rules(QObject):
     def _command(self, rule, a, event):
         cmd = str(a["comando"])
         if self.command_id(cmd) not in self.approved:
-            self.message.emit(f"«{rule.name}»: il comando non è ancora approvato.")
+            self.message.emit(_("«{name}»: il comando non è ancora approvato.", name=rule.name))
             return
         if not self.file_is_safe():
-            self.message.emit("Non eseguo comandi: il file delle regole può essere modificato da altri utenti.")
+            self.message.emit(_("Non eseguo comandi: il file delle regole può essere modificato da altri utenti."))
             return
         # i dati dell'evento passano come variabili d'ambiente, mai dentro il comando
         env = dict(os.environ, BYTE_EVENTO=event.get("tipo", ""), BYTE_APP=str(event.get("app") or ""),
@@ -643,7 +796,7 @@ class Rules(QObject):
                                     stdout=subprocess.PIPE if say else subprocess.DEVNULL,
                                     stderr=subprocess.STDOUT if say else subprocess.DEVNULL, text=True)
         except OSError as e:
-            self.message.emit(f"«{rule.name}»: non riesco a eseguire il comando ({e})")
+            self.message.emit(_("«{name}»: non riesco a eseguire il comando ({e})", name=rule.name, e=e))
             return
         if say:
             self._watch_output(rule, proc, time.time())
@@ -652,13 +805,13 @@ class Rules(QObject):
         if proc.poll() is None:
             if time.time() - started > COMMAND_TIMEOUT:
                 proc.kill()
-                self.message.emit(f"«{rule.name}»: il comando ci mette troppo, l'ho fermato.")
+                self.message.emit(_("«{name}»: il comando ci mette troppo, l'ho fermato.", name=rule.name))
                 return
             QTimer.singleShot(200, lambda: self._watch_output(rule, proc, started))
             return
         out = (proc.stdout.read() or "").strip()
         lines = out.splitlines()
-        text = "\n".join(lines[:6])[:400] or "(nessun risultato)"
+        text = "\n".join(lines[:6])[:400] or _("(nessun risultato)")
         if len(lines) > 6:
             text += "\n…"
         self.pet.say(text, self.pet._read_time(text) + 2, reply=True)
@@ -786,14 +939,15 @@ class Rules(QObject):
 
     def summary(self):
         if self.error:
-            return (f"Regole: errore nel file → {self.error}\n"
-                    f"(intanto uso le {len(self.rules)} regole di prima)")
+            return (_("Regole: errore nel file → {e}", e=self.error) + "\n"
+                    + _("(intanto uso le {n} regole di prima)", n=len(self.rules)))
         if not self.rules:
-            return "Regole: nessuna (Click destro → Regole → Apri il file delle regole)"
-        line = f"Regole: {sum(r.enabled for r in self.rules)} attive"
+            return _("Regole: nessuna (Click destro → Regole → Apri il file delle regole)")
+        line = _("Regole: {n} attive", n=sum(r.enabled for r in self.rules))
         if self.log:
-            line += "\nUltime scattate: " + ", ".join(f"{t} {n}" for t, n in self.log[-5:])
+            line += "\n" + _("Ultime scattate: {list}", list=", ".join(f"{t} {n}" for t, n in self.log[-5:]))
         if self.counters:
-            line += "\nContatori: " + ", ".join(f"{k} = {v}" for k, v in sorted(self.counters.items()))
+            line += "\n" + _("Contatori: {list}",
+                              list=", ".join(f"{k} = {v}" for k, v in sorted(self.counters.items())))
         return line
 

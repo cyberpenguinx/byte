@@ -65,12 +65,13 @@ def make_pet(app, tmp_path, monkeypatch):
     monkeypatch.setattr(petmod, "Assistant", lambda cfg: Assistant(cfg, path=tmp_path / "assistant.json"))
     made = []
 
-    def make(screens=(EDP1, HDMI, EDP2), rules_text=None):
+    def make(screens=(EDP1, HDMI, EDP2), rules_text=None, language="it"):
         if rules_text is not None:
             (tmp_path / "regole.toml").write_text(rules_text, encoding="utf-8")
             os.chmod(tmp_path / "regole.toml", 0o600)
-        pet = petmod.BytePet(Brain(tmp_path / "memory.json"), Config(tmp_path / "config.json"),
-                             watch_desktop=False)
+        cfg = Config(tmp_path / "config.json")
+        cfg["language"] = language
+        pet = petmod.BytePet(Brain(tmp_path / "memory.json"), cfg, watch_desktop=False)
         pet.timer.stop()
         fw = FakeWatcher()
         pet.watcher = fw
@@ -86,6 +87,8 @@ def make_pet(app, tmp_path, monkeypatch):
         return pet
 
     yield make
+    from byte_pet.i18n import set_language
+    set_language("it")
     for p in made:
         p.rules.timer.stop()
         p.assistant.timer.stop() if hasattr(p.assistant, "timer") else None

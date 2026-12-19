@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from .config import _xdg, host_home_dir, in_flatpak
+from .i18n import _
 
 APP_ID = "io.github.bytepet.Byte"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -94,7 +95,7 @@ def set_autostart(on):
                                           "RunAtLoad": True, "ProcessType": "Interactive"}))
         else:
             f.write_text("[Desktop Entry]\nType=Application\nName=Byte\n"
-                         "Comment=Il pinguino che vive sul desktop\n"
+                         "Comment=" + _("Il pinguino che vive sul desktop") + "\n"
                          f"Exec={autostart_command()}\n"
                          "X-GNOME-Autostart-enabled=true\n"
                          "X-GNOME-Autostart-Delay=5\n", encoding="utf-8")

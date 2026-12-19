@@ -1,6 +1,6 @@
 """Byte assistente: timer, promemoria, lista delle cose da fare, note, calcoli.
 
-Capisce frasi in italiano senza internet. Se l'IA locale (Ollama) e' attiva,
+Capisce frasi in italiano e in inglese senza internet. Se l'IA locale (Ollama) e' attiva,
 capisce anche frasi piu' libere. Tutto resta in ~/.local/share/byte/assistant.json.
 """
 
@@ -16,6 +16,7 @@ import urllib.request
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .config import data_dir
+from .i18n import _, is_english
 
 HELP = (
     "Posso fare:\n"
@@ -26,19 +27,26 @@ HELP = (
     "• quanto fa 23*4 / che ore sono\n"
     "• quanto manca? / annulla timer"
 )
+# per i comandi in inglese: vedi lang_en.EN[HELP]
 
 UNITS = {
-    "s": 1, "sec": 1, "secondo": 1, "secondi": 1,
-    "m": 60, "min": 60, "minuto": 60, "minuti": 60,
-    "h": 3600, "ora": 3600, "ore": 3600,
+    "s": 1, "sec": 1, "secondo": 1, "secondi": 1, "second": 1, "seconds": 1, "secs": 1,
+    "m": 60, "min": 60, "minuto": 60, "minuti": 60, "minute": 60, "minutes": 60, "mins": 60,
+    "h": 3600, "ora": 3600, "ore": 3600, "hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600,
 }
 NUM_WORDS = {"un": 1, "uno": 1, "una": 1, "due": 2, "tre": 3, "quattro": 4, "cinque": 5, "sei": 6, "sette": 7,
              "otto": 8, "nove": 9, "dieci": 10, "quindici": 15, "venti": 20, "trenta": 30, "quaranta": 40,
-             "quarantacinque": 45, "cinquanta": 50, "sessanta": 60, "novanta": 90}
-FILLER = {"per", "di", "il", "lo", "la", "i", "gli", "le", "un", "una", "uno", "che", "a", "da", "mi", "e"}
+             "quarantacinque": 45, "cinquanta": 50, "sessanta": 60, "novanta": 90,
+             "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+             "eight": 8, "nine": 9, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
+             "fifty": 50, "sixty": 60, "ninety": 90}
+FILLER = {"per", "di", "il", "lo", "la", "i", "gli", "le", "un", "una", "uno", "che", "a", "da", "mi", "e",
+          "to", "the", "an", "for", "of", "that", "me", "my", "and", "about", "on", "in"}
 
+# un numero in cifre puo' stare attaccato all'unita' ("10m"), uno in lettere no ("a m" non e' "am")
 _DURATION = re.compile(
-    r"\b(\d+(?:[.,]\d+)?|" + "|".join(NUM_WORDS) + r")\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r")\b")
+    r"\b(?:(\d+(?:[.,]\d+)?)\s*|(" + "|".join(NUM_WORDS) + r")\s+)("
+    + "|".join(sorted(UNITS, key=len, reverse=True)) + r")\b")
 
 
 def _num(token):
@@ -48,27 +56,41 @@ def _num(token):
 def parse_duration(text):
     """Restituisce (secondi, testo senza la durata) oppure (None, testo)."""
     total, rest = 0.0, text
-    for m in list(_DURATION.finditer(text)):
-        total += _num(m.group(1)) * UNITS[m.group(2)]
-        rest = rest.replace(m.group(0), " ")
-    for phrase, secs in (("mezz'ora", 1800), ("mezzora", 1800), ("un quarto d'ora", 900), ("un'ora", 3600)):
+    # prima le frasi fisse: in "half an hour" c'e' anche "an hour"
+    for phrase, secs in (("mezz'ora", 1800), ("mezzora", 1800), ("un quarto d'ora", 900), ("un'ora", 3600),
+                         ("half an hour", 1800), ("half hour", 1800), ("a quarter of an hour", 900),
+                         ("quarter of an hour", 900), ("quarter hour", 900)):
         if phrase in rest:
             total += secs
             rest = rest.replace(phrase, " ")
+    for m in list(_DURATION.finditer(rest)):
+        total += _num(m.group(1) or m.group(2)) * UNITS[m.group(3)]
+        rest = rest.replace(m.group(0), " ", 1)
     if re.search(r"\be mezza\b", rest) and total:
         total += 1800
         rest = re.sub(r"\be mezza\b", " ", rest)
-    rest = re.sub(r"\b(tra|fra)\b", " ", rest) if total else rest
+    if re.search(r"\band a half\b", rest) and total:
+        total += 1800
+        rest = re.sub(r"\band a half\b", " ", rest)
+    rest = re.sub(r"\b(tra|fra|in)\b", " ", rest) if total else rest
     return (int(total) if total else None), rest
 
 
 def parse_clock(text, now=None):
-    """'alle 17', 'alle 17:30', 'domani alle 9.15' -> (timestamp, testo rimanente)."""
+    """'alle 17', 'alle 17:30', 'domani alle 9.15', 'at 5pm', 'tomorrow at 9:15' -> (timestamp, resto)."""
     now = now or dt.datetime.now()
-    m = re.search(r"\b(domani\s+)?(?:alle|all'|per le|verso le)\s*(\d{1,2})(?:[:.](\d{2}))?\b", text)
+    m = re.search(r"\b((?:domani|tomorrow)\s+)?(?:alle|all'|per le|verso le|at|by)\s*(\d{1,2})(?:[:.](\d{2}))?"
+                  r"(?:\s*(am|pm|a\.m\.|p\.m\.))?(?=\s|$|[,.!?])", text)
     if not m:
         return None, text
     hour, minute = int(m.group(2)), int(m.group(3) or 0)
+    ampm = (m.group(4) or "").replace(".", "")
+    if ampm and not 1 <= hour <= 12:
+        return None, text
+    if ampm == "pm" and hour < 12:
+        hour += 12
+    elif ampm == "am" and hour == 12:
+        hour = 0
     if hour > 23 or minute > 59:
         return None, text
     when = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
@@ -97,9 +119,12 @@ def original_case(raw, label):
 def fmt_when(ts):
     when = dt.datetime.fromtimestamp(ts)
     today = dt.date.today()
-    day = "" if when.date() == today else ("domani " if when.date() == today + dt.timedelta(days=1)
-                                           else when.strftime("il %d/%m "))
-    return f"{day}alle {when.strftime('%H:%M')}"
+    hm = when.strftime("%H:%M")
+    if when.date() == today:
+        return _("alle {hm}", hm=hm)
+    if when.date() == today + dt.timedelta(days=1):
+        return _("domani alle {hm}", hm=hm)
+    return _("il {day} alle {hm}", day=when.strftime("%d/%m"), hm=hm)
 
 
 def fmt_duration(secs):
@@ -108,7 +133,7 @@ def fmt_duration(secs):
     m, s = divmod(rem, 60)
     parts = []
     if h:
-        parts.append(f"{h} or{'a' if h == 1 else 'e'}")
+        parts.append(_("{n} ora", n=h) if h == 1 else _("{n} ore", n=h))
     if m:
         parts.append(f"{m} min")
     if s and not h:
@@ -137,7 +162,11 @@ def _eval(node):
 
 def calculate(expr):
     e = expr.lower().replace(",", ".")
-    for word, sym in (("più", "+"), ("piu", "+"), ("meno", "-"), ("per", "*"), ("diviso", "/"), ("x", "*"),
+    e = re.sub(r"\bdivided by\b", "diviso", e)
+    e = re.sub(r"\b(to the power of|to the)\b", "alla", e)
+    e = re.sub(r"\bmultiplied by\b", "per", e)
+    for word, sym in (("più", "+"), ("piu", "+"), ("plus", "+"), ("meno", "-"), ("minus", "-"), ("per", "*"),
+                      ("times", "*"), ("diviso", "/"), ("over", "/"), ("x", "*"),
                       ("×", "*"), ("÷", "/"), ("alla", "**"), ("^", "**")):
         e = re.sub(rf"(?<=[\d\s)]){re.escape(word)}(?=[\s\d(])", sym, e) if word.isalpha() else e.replace(word, sym)
     if not re.fullmatch(r"[\d\s.+\-*/%()]+", e) or not re.search(r"\d", e):
@@ -147,7 +176,7 @@ def calculate(expr):
         value = round(value, 6)
         if value.is_integer():
             value = int(value)
-    return f"{value}".replace(".", ",")
+    return f"{value}" if is_english() else f"{value}".replace(".", ",")
 
 
 class Assistant(QObject):
@@ -201,11 +230,11 @@ class Assistant(QObject):
         for t in due:
             late = now - t["due"]
             if t["kind"] == "reminder":
-                text = f"Promemoria: {t['label']}" if t["label"] else "Promemoria!"
+                text = _("Promemoria: {label}", label=t["label"]) if t["label"] else _("Promemoria!")
             else:
-                text = f"Tempo scaduto: {t['label']}!" if t["label"] else "Tempo scaduto!"
+                text = _("Tempo scaduto: {label}!", label=t["label"]) if t["label"] else _("Tempo scaduto!")
             if late > 120:  # e' scaduto mentre Byte era chiuso
-                text += f" (era per le {time.strftime('%H:%M', time.localtime(t['due']))})"
+                text += " " + _("(era per le {hm})", hm=time.strftime('%H:%M', time.localtime(t['due'])))
             self.alarm.emit(text)
             self.expired.emit(t["label"] or "", t["kind"])
 
@@ -214,148 +243,189 @@ class Assistant(QObject):
 
     # ---------- comandi ----------
     def handle(self, text):
-        """Restituisce la risposta, oppure None se ci pensa l'IA locale (arrivera' con `reply`)."""
+        """Restituisce la risposta, oppure None se ci pensa l'IA locale (arrivera' con `reply`).
+
+        I comandi si capiscono in italiano e in inglese; la risposta e' nella lingua scelta.
+        """
         raw = text.strip()
         t = raw.lower().strip(" ?!.")
-        t = re.sub(r"\s+", " ", t)
+        t = re.sub(r"\s+", " ", t).replace("’", "'")
         if not t:
-            return "Dimmi pure!"
+            return _("Dimmi pure!")
 
-        if t in ("aiuto", "help", "cosa sai fare", "che sai fare", "comandi"):
-            return HELP
-        if t in ("ciao", "ehi", "hey", "buongiorno", "buonasera"):
-            return "Ciao! Scrivi «aiuto» per vedere cosa so fare."
-        if re.search(r"\bche ore? (sono|è)\b|^ora$|\bche ora\b", t):
-            return f"Sono le {time.strftime('%H:%M')}."
-        if re.search(r"\bche giorno\b|\boggi che\b|\bche data\b", t):
-            giorni = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
-            mesi = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
-                    "settembre", "ottobre", "novembre", "dicembre"]
-            d = dt.date.today()
-            return f"Oggi è {giorni[d.weekday()]} {d.day} {mesi[d.month - 1]}."
+        if t in ("aiuto", "help", "cosa sai fare", "che sai fare", "comandi", "what can you do", "commands"):
+            return _(HELP)
+        if t in ("ciao", "ehi", "hey", "buongiorno", "buonasera", "hi", "hello", "good morning",
+                 "good evening", "good afternoon"):
+            return _("Ciao! Scrivi «aiuto» per vedere cosa so fare.")
+        if re.search(r"\bche ore? (sono|è)\b|^ora$|\bche ora\b|\bwhat time\b|^time$|\bwhat's the time\b", t):
+            return _("Sono le {hm}.", hm=time.strftime('%H:%M'))
+        if re.search(r"\bche giorno\b|\boggi che\b|\bche data\b|\bwhat day\b|\bwhat's the date\b|"
+                     r"\bwhat date\b|\btoday's date\b", t):
+            return self._today()
 
         # annullare
-        m = re.match(r"^(annulla|cancella|ferma|stop|togli|elimina)\s+(tutti i |il |i |l')?(timer|promemoria|sveglia)\s*(.*)$", t)
+        m = re.match(r"^(annulla|cancella|ferma|stop|togli|elimina|cancel|delete|remove|clear)\s+"
+                     r"(tutti i |il |i |l'|all |all the |the |my )?(timers?|promemoria|sveglia|reminders?|alarms?)"
+                     r"\s*(.*)$", t)
         if m:
-            return self._cancel(m.group(4), everything=bool(m.group(2) and "tutti" in m.group(2)))
+            everything = bool(m.group(2) and re.search(r"tutti|all", m.group(2)))
+            return self._cancel(m.group(4), everything=everything)
 
         # elenco timer
-        if re.search(r"\bquanto manca\b|^(i miei |che )?(timer|promemoria)( ho| attivi)?$|^timer\?$", t):
+        if re.search(r"\bquanto manca\b|^(i miei |che )?(timer|promemoria)( ho| attivi)?$|^timer\?$|"
+                     r"\bhow (long|much time) (is )?left\b|\btime left\b|^(my |active )?(timers|reminders)$", t):
             return self._list_timers()
 
         # timer
-        if re.match(r"^(timer|sveglia|conto alla rovescia|metti (un )?timer|imposta (un )?timer|avvisami)\b", t) \
-                or re.match(r"^(tra|fra) ", t):
+        if re.match(r"^(timer|sveglia|conto alla rovescia|metti (un )?timer|imposta (un )?timer|avvisami|"
+                    r"set (a |an )?(timer|alarm)|start (a )?timer|alarm|countdown)\b", t) \
+                or re.match(r"^(tra|fra|in) ", t):
             secs, rest = parse_duration(t)
             if secs is None:
-                return "Quanto lungo? Es: «timer 10 minuti pasta»."
+                return _("Quanto lungo? Es: «timer 10 minuti pasta».")
             if secs > 7 * 86400:
-                return "È un po' tanto per un timer! Massimo una settimana."
-            rest = re.sub(r"^(metti|imposta)?\s*(un\s+)?(timer|sveglia|conto alla rovescia|avvisami)\b", " ", rest)
+                return _("È un po' tanto per un timer! Massimo una settimana.")
+            rest = re.sub(r"^(metti|imposta|set|start)?\s*(un\s+|a\s+|an\s+)?"
+                          r"(timer|sveglia|conto alla rovescia|avvisami|alarm|countdown)\b", " ", rest.strip())
             label = original_case(raw, clean_label(rest))
-            self.add_timer(secs, label)
-            return f"Timer di {fmt_duration(secs)}" + (f" per «{label}»" if label else "") + " partito!"
+            if label:
+                return self._started_timer(secs, label)
+            return self._started_timer(secs, "")
 
         # promemoria
-        if re.match(r"^(ricordami|ricorda(mi)?|promemoria|non farmi dimenticare)\b", t):
-            body = re.sub(r"^(ricordami|ricordami|ricorda(mi)?|promemoria|non farmi dimenticare)\s*(che\s+|di\s+)?", "", t)
+        reminder = r"^(ricordami|ricorda(mi)?|promemoria|non farmi dimenticare|remind me|reminder|" \
+                   r"don't let me forget)\b"
+        if re.match(reminder, t):
+            body = re.sub(reminder + r"\s*(che\s+|di\s+|to\s+|that\s+|about\s+)?", "", t)
             when, rest = parse_clock(body)
             if when is None:
                 secs, rest = parse_duration(body)
                 if secs is not None:
                     when = time.time() + secs
             if when is None:
-                return "Quando? Es: «ricordami alle 17 di chiamare Marco» o «ricordami tra 20 minuti di uscire»."
-            label = original_case(raw, clean_label(re.sub(r"^\s*(di|che)\s+", " ", rest))) or "quella cosa"
-            self.add_reminder(when, label)
-            return f"Ok! {fmt_when(when).capitalize()} ti ricordo: {label}."
+                return _("Quando? Es: «ricordami alle 17 di chiamare Marco» o «ricordami tra 20 minuti di uscire».")
+            label = original_case(raw, clean_label(re.sub(r"^\s*(di|che|to|that|about)\s+", " ", rest)))
+            return self._added_reminder(when, label or _("quella cosa"))
 
         # lista delle cose da fare
-        m = re.match(r"^(aggiungi|da fare|lista|metti in lista|devo)\s*:?\s+(.+)$", t)
-        if m and not re.match(r"^(cosa|che)\b", m.group(2)):
+        m = re.match(r"^(aggiungi|da fare|lista|metti in lista|devo|add|todo|to do|to-do|i need to|i have to|"
+                     r"put on the list)\s*:?\s+(.+)$", t)
+        if m and not re.match(r"^(cosa|che|what)\b", m.group(2)) and m.group(2) not in ("list", "lista"):
             item = raw[len(raw) - len(m.group(2)):].strip() if raw.lower().endswith(m.group(2)) else m.group(2)
-            item = re.sub(r"\s+(alla|in) lista$", "", item, flags=re.I)
+            item = re.sub(r"\s+((alla|in) lista|to (the|my) (list|to-?do list))$", "", item, flags=re.I)
             self.data["todos"].append({"text": item, "done": False})
             self.save()
-            return f"Aggiunto: {item}"
-        if re.search(r"\bcosa (devo|c'è da) fare\b|^(la )?(mia )?lista$|^da fare$|^mostra (la )?lista$|^cose da fare$", t):
+            return _("Aggiunto: {item}", item=item)
+        if re.search(r"\bcosa (devo|c'è da) fare\b|^(la )?(mia )?lista$|^da fare$|^mostra (la )?lista$|"
+                     r"^cose da fare$|\bwhat (do i|should i|have i got to) (have to )?do\b|^(my |the )?(to-?do )?list$|"
+                     r"^to-?dos?$|^show (my |the )?(to-?do )?list$", t):
             return self._list_todos()
-        m = re.match(r"^(fatto|ho fatto|completato|finito|rimuovi|cancella dalla lista|spunta)\s+(.+)$", t)
+        m = re.match(r"^(fatto|ho fatto|completato|finito|rimuovi|cancella dalla lista|spunta|done|did|finished|"
+                     r"completed|tick off|check off|cross off)\s+(.+)$", t)
         if m:
             return self._done(m.group(2))
-        if t in ("svuota lista", "svuota la lista", "cancella lista", "cancella la lista"):
+        if t in ("svuota lista", "svuota la lista", "cancella lista", "cancella la lista", "clear list",
+                 "clear the list", "clear my list", "empty the list"):
             n = len(self.data["todos"])
             self.data["todos"] = []
             self.save()
-            return f"Lista svuotata ({n} cose)."
+            return _("Lista svuotata ({n} cose).", n=n)
 
         # note
-        m = re.match(r"^(nota|annota|appunta|scrivi)\s*:?\s+(.+)$", t)
-        if m and m.group(2) not in ("note", "le note"):
-            note = raw.split(None, 1)[1].lstrip(": ").strip() if len(raw.split(None, 1)) > 1 else m.group(2)
+        m = re.match(r"^(nota|annota|appunta|scrivi|note|write down|jot down|jot)\s*:?\s+(.+)$", t)
+        if m and m.group(2) not in ("note", "le note", "notes"):
+            note = raw[len(raw) - len(m.group(2)):].strip() if raw.lower().endswith(m.group(2)) else m.group(2)
             self.data["notes"].append({"text": note, "time": time.strftime("%d/%m %H:%M")})
             self.save()
-            return "Annotato!"
-        if re.match(r"^(leggi |mostra |le mie |le )?note$", t):
+            return _("Annotato!")
+        if re.match(r"^(leggi |mostra |le mie |le )?note$|^(read |show |my |read my |show my )?notes$", t):
             notes = self.data["notes"][-6:]
             if not notes:
-                return "Non hai note. Scrivi «nota ...» per aggiungerne una."
-            return "Le tue note:\n" + "\n".join(f"• {n['text']}" for n in notes)
-        if t in ("cancella note", "cancella le note", "svuota note"):
+                return _("Non hai note. Scrivi «nota ...» per aggiungerne una.")
+            return _("Le tue note:") + "\n" + "\n".join(f"• {n['text']}" for n in notes)
+        if t in ("cancella note", "cancella le note", "svuota note", "clear notes", "delete notes",
+                 "delete my notes", "clear my notes"):
             self.data["notes"] = []
             self.save()
-            return "Note cancellate."
+            return _("Note cancellate.")
 
         # calcoli
-        expr = re.sub(r"^(quanto fa|quanto è|calcola|conta)\s+", "", t)
+        expr = re.sub(r"^(quanto fa|quanto è|calcola|conta|what is|what's|whats|how much is|calculate)\s+", "", t)
         try:
             return f"{expr.strip()} = {calculate(expr)}"
         except (ValueError, SyntaxError, ZeroDivisionError, OverflowError) as e:
             if isinstance(e, ZeroDivisionError):
-                return "Non si divide per zero, nemmeno al Polo Sud!"
+                return _("Non si divide per zero, nemmeno al Polo Sud!")
 
         # niente: proviamo con l'IA locale
         if self.cfg is not None and self.cfg["llm"].get("enabled"):
             self._ask_llm(raw)
             return None
-        return "Non ho capito... Scrivi «aiuto» per vedere cosa so fare."
+        return _("Non ho capito... Scrivi «aiuto» per vedere cosa so fare.")
+
+    @staticmethod
+    def _today():
+        d = dt.date.today()
+        if is_english():
+            days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+            months = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+                      "October", "November", "December"]
+            return f"Today is {days[d.weekday()]}, {months[d.month - 1]} {d.day}."
+        giorni = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+        mesi = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
+                "settembre", "ottobre", "novembre", "dicembre"]
+        return f"Oggi è {giorni[d.weekday()]} {d.day} {mesi[d.month - 1]}."
+
+    def _started_timer(self, secs, label):
+        self.add_timer(secs, label)
+        if label:
+            return _("Timer di {d} per «{label}» partito!", d=fmt_duration(secs), label=label)
+        return _("Timer di {d} partito!", d=fmt_duration(secs))
+
+    def _added_reminder(self, when, label):
+        self.add_reminder(when, label)
+        w = fmt_when(when)
+        return _("Ok! {when} ti ricordo: {label}.", when=w[:1].upper() + w[1:], label=label)
 
     def _cancel(self, what, everything=False):
         timers = self.data["timers"]
         if not timers:
-            return "Non ci sono timer attivi."
-        if everything or what in ("tutto", "tutti"):
+            return _("Non ci sono timer attivi.")
+        if everything or what in ("tutto", "tutti", "all", "everything"):
             n = len(timers)
             self.data["timers"] = []
             self.save()
-            return f"Annullati {n} timer e promemoria."
+            return _("Annullati {n} timer e promemoria.", n=n)
         what = clean_label(what)
         match = [x for x in timers if what and what in x["label"].lower()] if what else []
         target = match[0] if match else max(timers, key=lambda x: x["due"] if not what else 0)
         if what and not match:
-            return f"Non trovo un timer «{what}»."
+            return _("Non trovo un timer «{what}».", what=what)
         timers.remove(target)
         self.save()
-        return "Annullato" + (f": {target['label']}" if target["label"] else "") + "."
+        if target["label"]:
+            return _("Annullato: {label}.", label=target["label"])
+        return _("Annullato.")
 
     def _list_timers(self):
         items = self.pending()
         if not items:
-            return "Nessun timer attivo."
+            return _("Nessun timer attivo.")
         now = time.time()
         lines = []
         for x in items[:6]:
             left = fmt_duration(max(0, x["due"] - now))
-            label = x["label"] or ("promemoria" if x["kind"] == "reminder" else "timer")
-            lines.append(f"• {label}: tra {left} ({fmt_when(x['due'])})")
+            label = x["label"] or (_("promemoria") if x["kind"] == "reminder" else "timer")
+            lines.append("• " + _("{label}: tra {left} ({when})", label=label, left=left, when=fmt_when(x["due"])))
         return "\n".join(lines)
 
     def _list_todos(self):
         todos = [x for x in self.data["todos"] if not x["done"]]
         if not todos:
-            return "Lista vuota! Scrivi «aggiungi ...»."
-        extra = f"\n…e altre {len(todos) - 6}" if len(todos) > 6 else ""
-        return "Da fare:\n" + "\n".join(f"• {x['text']}" for x in todos[:6]) + extra
+            return _("Lista vuota! Scrivi «aggiungi ...».")
+        extra = "\n" + _("…e altre {n}", n=len(todos) - 6) if len(todos) > 6 else ""
+        return _("Da fare:") + "\n" + "\n".join(f"• {x['text']}" for x in todos[:6]) + extra
 
     def _done(self, what):
         what = clean_label(what)
@@ -364,8 +434,9 @@ class Assistant(QObject):
                 self.data["todos"].remove(x)
                 self.save()
                 left = len([y for y in self.data["todos"] if not y["done"]])
-                return f"Bravo! Tolto «{x['text']}»." + (f" Ne restano {left}." if left else " Lista finita!")
-        return f"Non trovo «{what}» nella lista."
+                text = _("Bravo! Tolto «{item}».", item=x["text"])
+                return text + " " + (_("Ne restano {n}.", n=left) if left else _("Lista finita!"))
+        return _("Non trovo «{what}» nella lista.", what=what)
 
     # ---------- IA locale ----------
     def _ask_llm(self, text):
@@ -378,9 +449,9 @@ class Assistant(QObject):
             '{"intent":"todo_add","text":"comprare il latte"}\n'
             '{"intent":"todo_list"}\n'
             '{"intent":"note_add","text":"..."}\n'
-            '{"intent":"chat","reply":"risposta brevissima in italiano, massimo 15 parole"}\n'
+            '{"intent":"chat","reply":"risposta brevissima in LINGUA, massimo 15 parole"}\n'
             f"Ora sono le {time.strftime('%H:%M')}. Richiesta: {text}"
-        )
+        ).replace("LINGUA", "inglese" if is_english() else "italiano")
         cfg = self.cfg["llm"]
 
         def run():
@@ -397,34 +468,31 @@ class Assistant(QObject):
                     answer = json.loads(json.load(r).get("response", "{}"))
                 self.reply.emit(self._run_intent(answer))
             except Exception:  # noqa: BLE001 - qualsiasi problema dell'IA: risposta gentile
-                self.reply.emit("Non ho capito... Scrivi «aiuto» per vedere cosa so fare.")
+                self.reply.emit(_("Non ho capito... Scrivi «aiuto» per vedere cosa so fare."))
         threading.Thread(target=run, daemon=True).start()
 
     def _run_intent(self, a):
         intent = a.get("intent")
         if intent == "timer" and a.get("seconds"):
-            secs = int(a["seconds"])
-            self.add_timer(secs, str(a.get("label", "")))
-            return f"Timer di {fmt_duration(secs)} partito!"
+            return self._started_timer(int(a["seconds"]), str(a.get("label", "")))
         if intent == "reminder":
-            label = str(a.get("label", "")) or "quella cosa"
+            label = str(a.get("label", "")) or _("quella cosa")
             if a.get("at"):
-                when, _ = parse_clock("alle " + str(a["at"]))
+                when, _rest = parse_clock("alle " + str(a["at"]))
             else:
                 when = time.time() + int(a.get("in_seconds", 0)) if a.get("in_seconds") else None
             if when:
-                self.add_reminder(when, label)
-                return f"Ok! {fmt_when(when).capitalize()} ti ricordo: {label}."
+                return self._added_reminder(when, label)
         if intent == "todo_add" and a.get("text"):
             self.data["todos"].append({"text": str(a["text"]), "done": False})
             self.save()
-            return f"Aggiunto: {a['text']}"
+            return _("Aggiunto: {item}", item=a["text"])
         if intent == "todo_list":
             return self._list_todos()
         if intent == "note_add" and a.get("text"):
             self.data["notes"].append({"text": str(a["text"]), "time": time.strftime("%d/%m %H:%M")})
             self.save()
-            return "Annotato!"
+            return _("Annotato!")
         if intent == "chat" and a.get("reply"):
             return str(a["reply"])[:120]
-        return "Non ho capito... Scrivi «aiuto» per vedere cosa so fare."
+        return _("Non ho capito... Scrivi «aiuto» per vedere cosa so fare.")

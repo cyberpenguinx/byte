@@ -21,6 +21,8 @@ import sys
 
 from PySide6.QtCore import QObject, QTimer
 
+from .i18n import _
+
 
 def empty_state(source="none"):
     return {"source": source, "windows": [], "focus": None, "video": False, "video_app": None,
@@ -80,7 +82,7 @@ def make_watcher(screens_fn, parent=None):
         try:
             from .watch_mac import MacWatcher
         except ImportError:
-            return NoWatcher(screens_fn, parent, why="manca pyobjc: pip install pyobjc-framework-Quartz")
+            return NoWatcher(screens_fn, parent, why=_("manca pyobjc: pip install pyobjc-framework-Quartz"))
         return MacWatcher(screens_fn, parent)
     from .desktop import DesktopWatcher
     return DesktopWatcher(screens_fn, parent)

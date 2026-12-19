@@ -17,12 +17,13 @@ from .assistant import Assistant, parse_duration
 from .attention import LINES, Attention
 from .autostart import is_enabled as autostart_enabled
 from .autostart import set_autostart
-from .rules import Rules
+from .rules import Rules, rules_file
 from .brain import ACTIONS, CALM_ACTIONS, Brain
 from .config import Config
+from .i18n import LANGUAGES, _, localized_name, set_language
 from .watchers import make_watcher
 from .llm import LocalLLM
-from .skins import effective_skin, list_skins, load_skin, skin_anchors
+from .skins import effective_skin, list_skins, load_skin, skin_anchors, skin_info
 from .sprites import SCALE, SIZE, load_sprites
 from .world import World
 
@@ -81,7 +82,7 @@ class AskBox(QWidget):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.on_submit = on_submit
         self.edit = QLineEdit(self)
-        self.edit.setPlaceholderText("Chiedimi qualcosa… (scrivi «aiuto»)")
+        self.edit.setPlaceholderText(_("Chiedimi qualcosa… (scrivi «aiuto»)"))
         self.edit.setMinimumWidth(int(320 * k))
         self.edit.setStyleSheet(
             f"QLineEdit {{ background: white; color: #1b1f3b; border: {max(2, int(2 * k))}px solid #1b1f3b;"
@@ -120,6 +121,7 @@ class BytePet(QWidget):
             self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)  # resta visibile anche se Byte non e' l'app attiva
 
         self.cfg = config or Config()
+        set_language(self.cfg.get("language", "auto"))
         self.brain = brain or Brain()
 
         # dimensioni (tutto scala con gli schermi HiDPI)
@@ -152,7 +154,7 @@ class BytePet(QWidget):
         self.assistant = Assistant(self.cfg)
         self.assistant.reply.connect(lambda text: self.say(text, self._read_time(text), reply=True))
         self.assistant.alarm.connect(self.on_alarm)
-        self.rules = Rules(self, path=self.cfg.path.parent / "regole.toml",
+        self.rules = Rules(self, path=rules_file(self.cfg.path.parent),
                            state_path=self.brain.path.parent / "regole_stato.json", parent=self)
         self.rules.message.connect(lambda text: self.say(text, self._read_time(text) + 2, reply=True))
         self.rules.approve_commands.connect(self._approve_commands)
@@ -196,7 +198,7 @@ class BytePet(QWidget):
         self._ask_box = None
 
         self._place()
-        self.say(random.choice(["Ciao! Sono Byte.", "Eccomi!", "Pinguino pronto."]), 3)
+        self.say(_(random.choice(["Ciao! Sono Byte.", "Eccomi!", "Pinguino pronto."])), 3)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.step)
@@ -251,16 +253,21 @@ class BytePet(QWidget):
         tray = QSystemTrayIcon(QIcon(self.sprites[("idle", 1)]), self)
         tray.setToolTip("Byte")
         menu = QMenu()
-        menu.addAction("Chiedi a Byte…", self.open_ask)
-        menu.addAction("Dov'è Byte? (fallo tornare)", self.bring_back)
-        menu.addSeparator()
-        menu.addAction("Cosa vedi?", self.show_status)
-        menu.addAction("Esci", QGuiApplication.instance().quit)
+        menu.aboutToShow.connect(lambda: self._fill_tray_menu(menu))
+        self._fill_tray_menu(menu)
         tray.setContextMenu(menu)
         tray.activated.connect(lambda reason: self.bring_back() if reason == QSystemTrayIcon.Trigger else None)
         tray.show()
         self.tray, self._tray_menu = tray, menu
         system.tray_icon = tray
+
+    def _fill_tray_menu(self, menu):
+        menu.clear()  # rifatto ogni volta: cosi' segue la lingua scelta
+        menu.addAction(_("Chiedi a Byte…"), self.open_ask)
+        menu.addAction(_("Dov'è Byte? (fallo tornare)"), self.bring_back)
+        menu.addSeparator()
+        menu.addAction(_("Cosa vedi?"), self.show_status)
+        menu.addAction(_("Esci"), QGuiApplication.instance().quit)
 
     def bring_back(self):
         """Fa tornare Byte sullo schermo principale (dall'icona nella barra)."""
@@ -272,7 +279,7 @@ class BytePet(QWidget):
             self.show_everywhere()
         else:
             self._start_travel(screen=screen, x=screen.center().x(), on_ground=True)
-        self.say("Eccomi!", 2, reply=True)
+        self.say(_("Eccomi!"), 2, reply=True)
 
     # ---------- utilita' ----------
     def say(self, text, seconds=3.0, reply=False):
@@ -350,10 +357,10 @@ class BytePet(QWidget):
             self.set_state("sleep", 30)
             return
         if self.state == "sleep":
-            self.say("Ah, che bella dormita!", 3)
+            self.say(_("Ah, che bella dormita!"), 3)
         elif self.brain.should_sleep() or (quiet and random.random() < 0.3):
             self.set_state("sleep", 30)
-            self.say("Zzz...", 2)
+            self.say(_("Zzz..."), 2)
             self.brain.on_nap()
             return
 
@@ -370,7 +377,7 @@ class BytePet(QWidget):
         if action in ("walk", "slide") and random.random() < 0.4:
             self.dir *= -1
         if action == "wave":
-            self.say(random.choice(["Ehi!", "Ciao ciao!", "Guardami!"]), 2)
+            self.say(_(random.choice(["Ehi!", "Ciao ciao!", "Guardami!"])), 2)
 
     def _chatter(self):
         """Una frase in risposta a una coccola: dall'IA locale, sull'app che usi o sull'umore."""
@@ -380,9 +387,9 @@ class BytePet(QWidget):
             mood = "assonnato" if self.brain.energy < 30 else ("affettuoso" if traits["affetto"] > 0.6 else "curioso")
             self.llm.ask(mood, "ricevendo una coccola", self.attention.focused_app())
         elif cat in LINES and random.random() < 0.4:
-            self.say(random.choice(LINES[cat]), 3, reply=True)
+            self.say(_(random.choice(LINES[cat])), 3, reply=True)
         else:
-            self.say(random.choice(["Ihih!", "Ancora!", "<3", self.brain.mood_line()]), 3, reply=True)
+            self.say(random.choice([_("Ihih!"), _("Ancora!"), "<3", self.brain.mood_line()]), 3, reply=True)
 
     def _start_climb(self):
         options = self.world.climbable(self.fx, self.fy, self.S * 4, self.S * 3)
@@ -417,7 +424,7 @@ class BytePet(QWidget):
         return True
 
     def _sparkle_burst(self):
-        for _ in range(10):
+        for _i in range(10):
             a = random.uniform(0, 2 * math.pi)
             sp = random.uniform(2, 5) * self.k
             self.sparkles.append([self.win_w / 2, self.sprite_y + self.S / 2, math.cos(a) * sp, math.sin(a) * sp, 18])
@@ -434,7 +441,7 @@ class BytePet(QWidget):
         self._last_mode, self._last_reason = mode, self.attention.reason
         if prev in ("nap", "hidden") and mode not in ("nap", "hidden") and "concentrazione" in prev_reason:
             self._was_hidden_for = None
-            QTimer.singleShot(800, lambda: self.say("Pausa! Alzati, bevi un po' d'acqua.", 6, reply=True))
+            QTimer.singleShot(800, lambda: self.say(_("Pausa! Alzati, bevi un po' d'acqua."), 6, reply=True))
 
         if mode == "hidden" and self.isVisible():
             self._was_hidden_for = self.attention.reason
@@ -522,14 +529,14 @@ class BytePet(QWidget):
         before = (self.bubble_text, self.bubble_until)
         if self.rules.fire("frase", testo=text):
             if (self.bubble_text, self.bubble_until) == before:
-                self.say("Fatto!", 2, reply=True)  # la regola non dice niente: almeno conferma
+                self.say(_("Fatto!"), 2, reply=True)  # la regola non dice niente: almeno conferma
             self.set_state("happy", 1.0)
             return
         answer = self.focus_reply(text)
         if answer is None:
             answer = self.assistant.handle(text)
         if answer is None:
-            self.say("Ci penso...", 20, reply=True)
+            self.say(_("Ci penso..."), 20, reply=True)
         else:
             self.say(answer, self._read_time(answer), reply=True)
             self.set_state("happy", 1.0)
@@ -541,19 +548,31 @@ class BytePet(QWidget):
             return None
         until = time.strftime("%H:%M", time.localtime(self.attention.focus_session_until))
         mins = math.ceil(left / 60)
-        when = "meno di un minuto" if left < 60 else ("1 minuto" if mins == 1 else f"{mins} minuti")
-        return f"Concentrazione: manca{'no' if mins > 1 else ''} {when} (fino alle {until})."
+        if left < 60:
+            text = _("Concentrazione: manca meno di un minuto (fino alle {until}).", until=until)
+        elif mins == 1:
+            text = _("Concentrazione: manca 1 minuto (fino alle {until}).", until=until)
+        else:
+            text = _("Concentrazione: mancano {n} minuti (fino alle {until}).", n=mins, until=until)
+        return text
+
+    def focus_menu_status(self):
+        """La riga corta per il menu: «Mancano 12 minuti (fino alle 11:36)»."""
+        left = self.attention.focus_session_left()
+        until = time.strftime("%H:%M", time.localtime(self.attention.focus_session_until))
+        return _("Mancano {n} minuti (fino alle {until})", n=max(1, math.ceil(left / 60)), until=until)
 
     def focus_reply(self, text):
         """Le frasi sulla concentrazione: «quanto manca?», «concentrazione 50», «basta concentrazione»."""
         t = " ".join(re.sub(r"[^\w\s']", " ", text.lower()).split())
-        about_focus = re.search(r"\bconcentra\w*|\bfocus\b", t)
+        about_focus = re.search(r"\bconcentra\w*|\bfocus\w*", t)
         active = self.attention.focus_session_left() > 0
-        if about_focus and re.search(r"\b(basta|stop|ferma\w*|termina\w*|finisci|interrompi|annulla|smetti|esci|fine)\b", t):
+        if about_focus and re.search(r"\b(basta|stop|ferma\w*|termina\w*|finisci|interrompi|annulla|smetti|esci|fine|"
+                                     r"end|cancel|quit|finish|done|enough)\b", t):
             if not active:
-                return "Non c'è nessuna concentrazione in corso."
+                return _("Non c'è nessuna concentrazione in corso.")
             self.stop_focus()
-            return "Concentrazione finita prima. Va bene così!"
+            return _("Concentrazione finita prima. Va bene così!")
         if about_focus:
             secs, _rest = parse_duration(t)
             number = re.search(r"\b(\d{1,3})\b", t)
@@ -562,8 +581,9 @@ class BytePet(QWidget):
                 return self.focus_status()
             minutes = max(1, min(minutes or 25, 240))
             self.start_focus(minutes, quiet=True)
-            return f"Concentrazione di {minutes} minuti partita: dormo nel mio angolo e ti chiamo per la pausa."
-        if active and re.search(r"\bquanto manca\b|\bquanto tempo\b|\bpausa\b", t):
+            return _("Concentrazione di {n} minuti partita: dormo nel mio angolo e ti chiamo per la pausa.", n=minutes)
+        if active and re.search(r"\bquanto manca\b|\bquanto tempo\b|\bpausa\b|\bhow (long|much time)\b|"
+                                r"\btime left\b|\bbreak\b", t):
             timers = self.assistant.pending()
             extra = "\n" + self.assistant.handle("quanto manca") if timers else ""
             return self.focus_status() + extra
@@ -594,7 +614,7 @@ class BytePet(QWidget):
     def dismiss_alarm(self):
         self._alarm_text = None
         self._hops = 0
-        self.say("Ok!", 1.5, reply=True)
+        self.say(_("Ok!"), 1.5, reply=True)
         if self._pending_alarms:
             QTimer.singleShot(1800, lambda: self._ring(self._pending_alarms.pop(0)) if self._pending_alarms else None)
 
@@ -651,7 +671,7 @@ class BytePet(QWidget):
         if self._pending_alarms:
             QTimer.singleShot(1500, lambda: self._ring(self._pending_alarms.pop(0)) if self._pending_alarms else None)
         if "concentrazione" in was:
-            self.say("Pausa! Alzati, bevi un po' d'acqua.", 6)
+            self.say(_("Pausa! Alzati, bevi un po' d'acqua."), 6)
 
     def _move_out_of_the_way(self):
         """In modalita' tranquilla Byte non sta vicino a quello che stai facendo."""
@@ -681,7 +701,7 @@ class BytePet(QWidget):
             self.brain.on_app_minute(app)
         if self.attention.break_due() and self.attention.mode != "hidden":
             mins = int(self.attention.work_minutes())
-            self.say(f"Lavori da {mins} minuti: facciamo una pausa?", 6)
+            self.say(_("Lavori da {mins} minuti: facciamo una pausa?", mins=mins), 6)
         self.brain.save()
 
     # ---------- ciclo principale ----------
@@ -711,7 +731,7 @@ class BytePet(QWidget):
                 elif on_ground and self.attention.mode == "nap":
                     self.set_state("sleep", 60)
                 self._sparkle_burst()
-                self.say(random.choice(["Tadaa!", "Eccomi qui!", "Schermo nuovo!"]), 2)
+                self.say(_(random.choice(["Tadaa!", "Eccomi qui!", "Schermo nuovo!"])), 2)
         elif self.airborne:
             self._fly()
         else:
@@ -773,9 +793,9 @@ class BytePet(QWidget):
             self.airborne = False
             dropped, self._dropped = self._dropped, False
             if hard:
-                self.say(random.choice(["Ahi!", "Atterraggio perfetto.", "Uff!"]), 2, reply=dropped)
+                self.say(_(random.choice(["Ahi!", "Atterraggio perfetto.", "Uff!"])), 2, reply=dropped)
             elif land.kind == "window":
-                self.say(random.choice(["Che vista da quassù!", "Sopra la finestra!", "Hop!"]), 2, reply=dropped)
+                self.say(_(random.choice(["Che vista da quassù!", "Sopra la finestra!", "Hop!"])), 2, reply=dropped)
             self.set_state("idle", 1.5)
             if self._hops > 0:
                 self._hops -= 1
@@ -984,7 +1004,7 @@ class BytePet(QWidget):
             self.airborne = False
             self.goal_x = None
             self.set_state("dragged", 0)
-            self.say(random.choice(["Ehi! Dove mi porti?", "Wiii!", "Mettimi giù!"]), 2, reply=True)
+            self.say(_(random.choice(["Ehi! Dove mi porti?", "Wiii!", "Mettimi giù!"])), 2, reply=True)
         if self.state == "dragged":
             feet = pos - self._drag_offset
             if self.world.inside(feet.x(), feet.y()):
@@ -1024,7 +1044,7 @@ class BytePet(QWidget):
             return
         if self.state == "sleep":
             self.set_state("idle", 2)
-            self.say("Mmh? Ah, ciao!", 2, reply=True)
+            self.say(_("Mmh? Ah, ciao!"), 2, reply=True)
             return
         if self.state in ("air", "poof"):
             return
@@ -1042,46 +1062,45 @@ class BytePet(QWidget):
     # ---------- menu ----------
     def contextMenuEvent(self, e):
         menu = QMenu(self)
-        menu.addAction("Chiedi a Byte… (doppio click)", self.open_ask)
-        menu.addAction("Accarezza", self.pet)
-        menu.addAction("Fai un pisolino", lambda: (self.set_state("sleep", 30), self.say("Zzz...", 2, reply=True)))
+        menu.addAction(_("Chiedi a Byte… (doppio click)"), self.open_ask)
+        menu.addAction(_("Accarezza"), self.pet)
+        menu.addAction(_("Fai un pisolino"), lambda: (self.set_state("sleep", 30), self.say(_("Zzz..."), 2, reply=True)))
         if len(self.world.screens) > 1:
-            menu.addAction("Vai su un altro schermo", self._start_travel)
+            menu.addAction(_("Vai su un altro schermo"), self._start_travel)
 
-        focus = menu.addMenu("Concentrazione")
-        status = self.focus_status()
-        if status:
-            info = focus.addAction(status.replace("Concentrazione: m", "M"))
+        focus = menu.addMenu(_("Concentrazione"))
+        if self.attention.focus_session_left() > 0:
+            info = focus.addAction(self.focus_menu_status())
             info.setEnabled(False)
-            focus.addAction("Termina adesso", self.stop_focus)
+            focus.addAction(_("Termina adesso"), self.stop_focus)
         else:
             for mins in (25, 50, 90):
-                focus.addAction(f"{mins} minuti (dormo in un angolo e ti chiamo per la pausa)",
+                focus.addAction(_("{n} minuti (dormo in un angolo e ti chiamo per la pausa)", n=mins),
                                 lambda m=mins: self.start_focus(m))
 
-        skins = menu.addMenu("Skin")
+        skins = menu.addMenu(_("Skin"))
         group = QActionGroup(skins)
         for sid, name in list_skins().items():
             a = QAction(name, skins, checkable=True, checked=(sid == self.cfg["skin"]))
-            a.triggered.connect(lambda _=False, s=sid: self.set_skin(s))
+            a.triggered.connect(lambda _checked=False, s=sid: self.set_skin(s))
             group.addAction(a)
             skins.addAction(a)
 
-        acc_menu = menu.addMenu("Accessori")
+        acc_menu = menu.addMenu(_("Accessori"))
         choices = self.cfg.setdefault("accessories", {})
         for slot, slot_name in accessories.SLOTS.items():
-            sub = acc_menu.addMenu(slot_name)
+            sub = acc_menu.addMenu(_(slot_name))
             grp = QActionGroup(sub)
             current = choices.get(slot)
-            items = [(None, "Automatico (vestiti di stagione)"), ("none", "Niente")]
+            items = [(None, _("Automatico (vestiti di stagione)")), ("none", _("Niente"))]
             items += list(accessories.available(slot).items())
             for aid, name in items:
                 act = QAction(name, sub, checkable=True, checked=(aid == current))
-                act.triggered.connect(lambda _=False, s=slot, a=aid: self.set_accessory(s, a))
+                act.triggered.connect(lambda _checked=False, s=slot, a=aid: self.set_accessory(s, a))
                 grp.addAction(act)
                 sub.addAction(act)
 
-        opts = menu.addMenu("Impostazioni")
+        opts = menu.addMenu(_("Impostazioni"))
         for key, label in (("hide_on_video", "Fatti da parte durante i video"),
                            ("hide_on_fullscreen", "Fatti da parte con le app a schermo intero"),
                            ("hide_on_dnd", "Fatti da parte con «Non disturbare»"),
@@ -1090,21 +1109,30 @@ class BytePet(QWidget):
                            ("talk_only_when_touched", "Parla solo quando interagisco con te"),
                            ("seasonal_skins", "Vestiti di stagione (Natale, Halloween)"),
                            ("timer_sound", "Suono quando scade un timer")):
-            a = QAction(label, opts, checkable=True, checked=bool(self.cfg[key]))
+            a = QAction(_(label), opts, checkable=True, checked=bool(self.cfg[key]))
             a.triggered.connect(lambda on, k=key: self._set_option(k, on))
             opts.addAction(a)
         opts.addSeparator()
-        a = QAction("Frasi con IA locale (Ollama)", opts, checkable=True, checked=self.llm.enabled)
+        a = QAction(_("Frasi con IA locale (Ollama)"), opts, checkable=True, checked=self.llm.enabled)
         a.triggered.connect(self._toggle_llm)
         opts.addAction(a)
-        a = QAction("Avvia all'accesso", opts, checkable=True, checked=autostart_enabled())
+        a = QAction(_("Avvia all'accesso"), opts, checkable=True, checked=autostart_enabled())
         a.triggered.connect(self._toggle_autostart)
         opts.addAction(a)
+        opts.addSeparator()
+        lang_menu = opts.addMenu(_("Lingua") + " / Language")
+        lgroup = QActionGroup(lang_menu)
+        for code, name in LANGUAGES.items():
+            act = QAction(name or _("Automatica (come il sistema)"), lang_menu, checkable=True,
+                          checked=(self.cfg.get("language", "auto") == code))
+            act.triggered.connect(lambda _checked=False, c=code: self.set_language(c))
+            lgroup.addAction(act)
+            lang_menu.addAction(act)
 
         menu.addSeparator()
-        rmenu = menu.addMenu("Regole")
-        rmenu.addAction("Apri il file delle regole", self.open_rules_file)
-        rmenu.addAction("Ricarica", lambda: self.rules.reload())
+        rmenu = menu.addMenu(_("Regole"))
+        rmenu.addAction(_("Apri il file delle regole"), self.open_rules_file)
+        rmenu.addAction(_("Ricarica"), lambda: self.rules.reload())
         manual = self.rules.manual_rules()
         if manual:
             rmenu.addSeparator()
@@ -1112,18 +1140,27 @@ class BytePet(QWidget):
                 rmenu.addAction(f"▶ {name}", lambda n=name: self.rules.run_by_name(n))
         if self.rules.pending_commands():
             rmenu.addSeparator()
-            rmenu.addAction("Approva i comandi…", lambda: self._approve_commands(self.rules.pending_commands()))
-        menu.addAction("Cosa ricordi?", self.show_memory)
-        menu.addAction("Cosa vedi?", self.show_status)
-        menu.addAction("Dimentica tutto", self.forget)
+            rmenu.addAction(_("Approva i comandi…"), lambda: self._approve_commands(self.rules.pending_commands()))
+        menu.addAction(_("Cosa ricordi?"), self.show_memory)
+        menu.addAction(_("Cosa vedi?"), self.show_status)
+        menu.addAction(_("Dimentica tutto"), self.forget)
         menu.addSeparator()
-        menu.addAction("Esci", QGuiApplication.instance().quit)
+        menu.addAction(_("Esci"), QGuiApplication.instance().quit)
         menu.exec(e.globalPos())
+
+    def set_language(self, code):
+        """Cambia lingua subito: menu, fumetti, nomi di personaggi e accessori."""
+        self.cfg["language"] = code
+        self.cfg.save()
+        set_language(code)
+        if self._ask_box is not None:
+            self._ask_box.close()
+        self.say(_("Ok! Adesso parlo italiano."), 3, reply=True)
 
     def start_focus(self, minutes, quiet=False):
         self.attention.start_focus_session(minutes)
         if not quiet:
-            self.say(f"Dormo nel mio angolo: ci vediamo tra {minutes} minuti. Buon lavoro!", 3, reply=True)
+            self.say(_("Dormo nel mio angolo: ci vediamo tra {n} minuti. Buon lavoro!", n=minutes), 3, reply=True)
         QTimer.singleShot(1500, self._check_attention)
 
     def stop_focus(self):
@@ -1132,23 +1169,24 @@ class BytePet(QWidget):
 
     def set_skin(self, skin_id, quiet=False):
         if skin_id not in list_skins():
-            raise ValueError(f"il personaggio «{skin_id}» non esiste (ci sono: {', '.join(list_skins())})")
+            raise ValueError(_("il personaggio «{skin}» non esiste (ci sono: {names})", skin=skin_id,
+                               names=", ".join(list_skins())))
         self.cfg["skin"] = skin_id
         self._apply_skin()
         self.cfg.save()
         if not quiet:
-            self.say("Come sto?", 2, reply=True)
+            self.say(_("Come sto?"), 2, reply=True)
 
     def set_accessory(self, slot, aid, quiet=False):
         if slot not in accessories.SLOTS:
-            raise ValueError(f"slot «{slot}» non valido (usa head, eyes o neck)")
+            raise ValueError(_("slot «{slot}» non valido (usa head, eyes o neck)", slot=slot))
         if aid not in (None, "none") and aid not in accessories.all_accessories():
-            raise ValueError(f"l'accessorio «{aid}» non esiste")
+            raise ValueError(_("l'accessorio «{aid}» non esiste", aid=aid))
         self.cfg.setdefault("accessories", {})[slot] = aid
         self.cfg.save()
         self._apply_skin()
         if not quiet:
-            self.say("Come sto?", 2, reply=True)
+            self.say(_("Come sto?"), 2, reply=True)
 
     # ---------- azioni per le regole ----------
     def rule_jump(self, times=1):
@@ -1169,30 +1207,30 @@ class BytePet(QWidget):
     def _approve_commands(self, cmds):
         """Le regole vogliono eseguire dei comandi: li mostra e chiede il permesso."""
         if not self.rules.file_is_safe():
-            QMessageBox.warning(self, "Regole di Byte",
-                                f"Il file delle regole ({self.rules.path}) può essere modificato da altri utenti, "
-                                "quindi non eseguirò i suoi comandi.\n\nSistemalo con:  chmod 600 " + str(self.rules.path))
+            QMessageBox.warning(self, _("Regole di Byte"),
+                                _("Il file delle regole ({path}) può essere modificato da altri utenti, "
+                                  "quindi non eseguirò i suoi comandi.\n\nSistemalo con:  chmod 600 {path}",
+                                  path=self.rules.path))
             return
         listing = "\n".join(f"  • {c}" for c in cmds)
         box = QMessageBox(self)
-        box.setWindowTitle("Regole di Byte: comandi da approvare")
+        box.setWindowTitle(_("Regole di Byte: comandi da approvare"))
         box.setIcon(QMessageBox.Warning)
-        box.setText("Le tue regole vogliono eseguire questi comandi sul computer:\n\n" + listing +
-                    "\n\nApprovali solo se li hai scritti tu e sai cosa fanno. "
-                    "Se cambi un comando, te lo richiederò.")
-        ok = box.addButton("Approva", QMessageBox.AcceptRole)
-        box.addButton("Non ora", QMessageBox.RejectRole)
+        box.setText(_("Le tue regole vogliono eseguire questi comandi sul computer:") + "\n\n" + listing + "\n\n" +
+                    _("Approvali solo se li hai scritti tu e sai cosa fanno. Se cambi un comando, te lo richiederò."))
+        ok = box.addButton(_("Approva"), QMessageBox.AcceptRole)
+        box.addButton(_("Non ora"), QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() == ok:
             self.rules.approve(cmds)
-            self.say("Comandi approvati!", 2, reply=True)
+            self.say(_("Comandi approvati!"), 2, reply=True)
 
     def open_rules_file(self):
         path = self.rules.ensure_file()
         self.rules.reload(quiet=True)
         self.rules._check_commands()
         self.rules._open(str(path))
-        self.say("Scrivi le regole e salva: le imparo subito!", 4, reply=True)
+        self.say(_("Scrivi le regole e salva: le imparo subito!"), 4, reply=True)
 
     def _set_option(self, key, on):
         self.cfg[key] = on
@@ -1204,64 +1242,72 @@ class BytePet(QWidget):
         self.cfg["llm"]["enabled"] = on
         self.cfg.save()
         if on:
-            self.say("Vediamo se Ollama c'è...", 2, reply=True)
+            self.say(_("Vediamo se Ollama c'è..."), 2, reply=True)
             self.llm.check()
 
     def _llm_status(self, msg):
         if msg == "ok":
-            self.say("Ho un cervello nuovo!", 3, reply=True)
+            self.say(_("Ho un cervello nuovo!"), 3, reply=True)
         else:
             self.cfg["llm"]["enabled"] = False
             self.cfg.save()
-            QMessageBox.information(self, "IA locale", msg + "\n\nPer ora uso le mie frasi solite.")
+            QMessageBox.information(self, _("IA locale"), msg + "\n\n" + _("Per ora uso le mie frasi solite."))
 
     def _toggle_autostart(self, on):
         set_autostart(on)
         if on:
-            self.say("Ci vediamo domattina!", 2, reply=True)
+            self.say(_("Ci vediamo domattina!"), 2, reply=True)
 
     def status_text(self):
         st = self.watcher.state if self.watcher else _NoWatcher.state
         if system.IS_LINUX:
-            none = "nessuna (installa l'estensione: byte-pet --install-gnome-helper)"
+            none = _("nessuna (installa l'estensione: byte-pet --install-gnome-helper)")
         else:
-            none = "nessuna" + (f" ({self.watcher.why})" if getattr(self.watcher, "why", "") else "")
-        src = {"gnome-helper": "estensione GNOME «Byte helper»", "kwin": "script KWin (KDE)", "x11": "X11",
-               "windows": "API di Windows", "macos": "API di macOS (Quartz)", "none": none}[st["source"]]
-        mode = {"normal": "libero", "quiet": "tranquillo", "hidden": "nascosto",
-                "nap": "dorme in un angolo"}[self.attention.mode]
+            none = _("nessuna") + (f" ({self.watcher.why})" if getattr(self.watcher, "why", "") else "")
+        src = {"gnome-helper": _("estensione GNOME «Byte helper»"), "kwin": _("script KWin (KDE)"), "x11": "X11",
+               "windows": _("API di Windows"), "macos": _("API di macOS (Quartz)"), "none": none}[st["source"]]
+        mode = {"normal": _("libero"), "quiet": _("tranquillo"), "hidden": _("nascosto"),
+                "nap": _("dorme in un angolo")}[self.attention.mode]
+        yes, no, dunno = _("sì"), _("no"), _("non lo so")
+        if st.get("idle") is None and not st.get("locked"):
+            here = dunno
+        elif self._away_since:
+            here = _("no, da {n} min", n=int((time.time() - self._away_since) // 60))
+        else:
+            here = yes
+        skin = localized_name(skin_info(self.worn_skin), self.worn_skin)
+        accs = [localized_name(accessories.all_accessories().get(a, {}), a) for a in self.worn_accessories.values()]
         lines = [
-            f"Modalità: {mode}" + (f" ({self.attention.reason})" if self.attention.reason else ""),
-            f"Schermi: {len(self.world.screens)}",
-            f"Come vedo le finestre: {src}",
-            f"App in primo piano: {self.attention.focused_app() or 'non lo so'}",
-            "Sta suonando: " + (", ".join(p.split()[0] for p in st.get("media_playing", [])) or "niente"),
-            f"Non disturbare: {'sì' if st.get('dnd') else 'no'}",
-            f"Lavoro continuo: {int(self.attention.work_minutes())} min",
-            "Ci sei: " + ("non lo so" if st.get("idle") is None and not st.get("locked") else
-                          f"no, da {int((time.time() - self._away_since) // 60)} min" if self._away_since else "sì"),
-            f"Skin: {self.worn_skin}" + (" (di stagione)" if self.worn_skin != self.cfg["skin"] else ""),
-            "Accessori: " + (", ".join(self.worn_accessories.values()) or "nessuno"),
-            f"Timer e promemoria attivi: {len(self.assistant.pending())}",
+            _("Modalità: {mode}", mode=mode) + (f" ({self.attention.reason})" if self.attention.reason else ""),
+            _("Schermi: {n}", n=len(self.world.screens)),
+            _("Come vedo le finestre: {src}", src=src),
+            _("App in primo piano: {app}", app=self.attention.focused_app() or dunno),
+            _("Sta suonando: {what}", what=", ".join(p.split()[0] for p in st.get("media_playing", [])) or _("niente")),
+            _("Non disturbare: {v}", v=yes if st.get("dnd") else no),
+            _("Lavoro continuo: {n} min", n=int(self.attention.work_minutes())),
+            _("Ci sei: {v}", v=here),
+            _("Skin: {name}", name=skin) + (" " + _("(di stagione)") if self.worn_skin != self.cfg["skin"] else ""),
+            _("Accessori: {names}", names=", ".join(accs) or _("nessuno")),
+            _("Timer e promemoria attivi: {n}", n=len(self.assistant.pending())),
         ]
         left = self.attention.focus_session_left()
         if left:
-            lines.append(f"Concentrazione: mancano {int(left // 60)} min")
+            lines.append(_("Concentrazione: mancano {n} min", n=int(left // 60)))
         lines.append(self.rules.summary())
         return "\n".join(lines)
 
     def show_status(self):
-        QMessageBox.information(self, "Cosa vede Byte", self.status_text())
+        QMessageBox.information(self, _("Cosa vede Byte"), self.status_text())
 
     def show_memory(self):
-        QMessageBox.information(self, "Il diario di Byte", self.brain.summary())
+        QMessageBox.information(self, _("Il diario di Byte"), self.brain.summary())
 
     def forget(self):
-        ok = QMessageBox.question(self, "Dimentica tutto",
-                                  "Byte dimenticherà tutto quello che ha imparato. Sicuro?")
+        ok = QMessageBox.question(self, _("Dimentica tutto"),
+                                  _("Byte dimenticherà tutto quello che ha imparato. Sicuro?"))
         if ok == QMessageBox.Yes:
             self.brain.forget()
-            self.say("Chi sei? Piacere, Byte!", 3, reply=True)
+            self.say(_("Chi sei? Piacere, Byte!"), 3, reply=True)
 
     def closeEvent(self, e):
         self.brain.save()

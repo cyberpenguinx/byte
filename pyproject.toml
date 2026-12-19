@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "byte-pet"
-version = "0.4.0"
+version = "0.5.0"
 description = "Byte, un pinguino in pixel art che vive sul desktop e impara a conoscerti"
 readme = "README.md"
 requires-python = ">=3.11"

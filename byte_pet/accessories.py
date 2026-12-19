@@ -3,6 +3,7 @@
 Un accessorio e' un file JSON in byte_pet/accessories/ o in ~/.local/share/byte/accessories/:
   {
     "name": "Sciarpa rossa",
+    "name_en": "Red scarf",          # opzionale: il nome in inglese
     "slot": "neck",                  # "head", "eyes" o "neck"
     "anchor": [4, 0],                # il punto dell'accessorio che va sul punto del personaggio
     "palette": {"R": "#e2463f"},
@@ -19,6 +20,7 @@ import json
 from pathlib import Path
 
 from .config import data_dir
+from .i18n import localized_name
 from .skins import in_season
 
 SLOTS = {"head": "Testa", "eyes": "Occhi", "neck": "Collo"}
@@ -48,7 +50,7 @@ def all_accessories():
 
 def available(slot, today=None):
     """Accessori sceglibili oggi per uno slot: {id: nome}. Quelli di stagione solo nel periodo."""
-    return {aid: d.get("name", aid) for aid, d in all_accessories().items()
+    return {aid: localized_name(d, aid) for aid, d in all_accessories().items()
             if d["slot"] == slot and ("season" not in d or in_season(d["season"], today))}
 
 

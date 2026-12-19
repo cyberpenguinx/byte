@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 DEFAULTS = {
+    "language": "auto",  # "auto" (come il sistema), "it" o "en"
     "skin": "byte",
     # quando sparire del tutto
     "hide_on_fullscreen": True,

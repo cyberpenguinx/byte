@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from .config import data_dir
+from .i18n import _
 
 ACTIONS = ["walk", "idle", "slide", "wave", "look", "climb", "travel"]
 CALM_ACTIONS = ["idle", "look", "walk"]
@@ -160,39 +161,40 @@ class Brain:
     def mood_line(self):
         aff = self.mem["traits"]["affetto"]
         if self.energy < 25:
-            return "Che sonno..."
+            return _("Che sonno...")
         if aff > 0.7:
-            return "Sei il mio umano preferito!"
+            return _("Sei il mio umano preferito!")
         if aff > 0.45:
-            return "Mi piace stare qui con te."
-        return random.choice(["Ciao!", "Che fai?", "Pinguino al lavoro.", "*waddle waddle*"])
+            return _("Mi piace stare qui con te.")
+        return _(random.choice(["Ciao!", "Che fai?", "Pinguino al lavoro.", "*waddle waddle*"]))
 
     def summary(self):
         m = self.mem
-        names = {"walk": "camminare", "idle": "stare fermo", "slide": "scivolare sulla pancia",
-                 "wave": "salutarti", "look": "guardarsi intorno",
-                 "climb": "arrampicarsi sulle finestre", "travel": "cambiare schermo"}
+        names = {"walk": _("camminare"), "idle": _("stare fermo"), "slide": _("scivolare sulla pancia"),
+                 "wave": _("salutarti"), "look": _("guardarsi intorno"),
+                 "climb": _("arrampicarsi sulle finestre"), "travel": _("cambiare schermo")}
         hours = m["hours"]
         best_hour = max(range(24), key=lambda h: hours[h]) if sum(hours) else None
         lines = [
-            "Ci conosciamo da oggi!" if self.days_together() == 1
-            else f"Stiamo insieme da {self.days_together()} giorni.",
-            f"Coccole ricevute: {m['pets']}",
-            f"Volte che l'hai spostato: {m['drags']}",
-            f"Pisolini fatti: {m['naps']}",
-            f"Volte che ti ha accolto al ritorno: {m['returns']}",
-            f"Cosa ama fare di più: {names[self.favourite_action()]}",
-            f"Affetto: {m['traits']['affetto']:.0%}   Energia di carattere: {m['traits']['energia']:.0%}",
+            _("Ci conosciamo da oggi!") if self.days_together() == 1
+            else _("Stiamo insieme da {n} giorni.", n=self.days_together()),
+            _("Coccole ricevute: {n}", n=m['pets']),
+            _("Volte che l'hai spostato: {n}", n=m['drags']),
+            _("Pisolini fatti: {n}", n=m['naps']),
+            _("Volte che ti ha accolto al ritorno: {n}", n=m['returns']),
+            _("Cosa ama fare di più: {what}", what=names[self.favourite_action()]),
+            _("Affetto: {a}   Energia di carattere: {e}", a=f"{m['traits']['affetto']:.0%}",
+              e=f"{m['traits']['energia']:.0%}"),
         ]
         if best_hour is not None:
-            lines.append(f"Di solito ci sei verso le {best_hour}:00")
+            lines.append(_("Di solito ci sei verso le {h}:00", h=best_hour))
         if m["apps"]:
             top = sorted(m["apps"].items(), key=lambda kv: -kv[1])[:3]
-            lines.append("App che usi di più: " + ", ".join(f"{a} ({mins} min)" for a, mins in top))
+            lines.append(_("App che usi di più: {apps}", apps=", ".join(f"{a} ({mins} min)" for a, mins in top)))
         lines.append("")
-        lines.append("Pesi dei comportamenti (si alzano con le coccole):")
+        lines.append(_("Pesi dei comportamenti (si alzano con le coccole):"))
         for a in ACTIONS:
             lines.append(f"  {names[a]}: {m['weights'][a]:.2f}")
         lines.append("")
-        lines.append(f"File di memoria: {self.path}")
+        lines.append(_("File di memoria: {path}", path=self.path))
         return "\n".join(lines)
