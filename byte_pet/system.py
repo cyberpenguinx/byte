@@ -164,6 +164,18 @@ def shell_command(cmd):
     return {"args": ["/bin/sh", "-c", cmd], "start_new_session": True}
 
 
+def x11_dpi():
+    """I DPI che il desktop ha comunicato a X11 (Xft.dpi), oppure None se non ci sono (ancora)."""
+    if not IS_LINUX or not shutil.which("xprop"):
+        return None
+    try:
+        out = subprocess.run(["xprop", "-root", "RESOURCE_MANAGER"], capture_output=True, text=True, timeout=1).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"Xft\.dpi:(?:\\t|\s)*(\d+(?:\.\d+)?)", out)
+    return float(m.group(1)) if m else None
+
+
 def user_id():
     """Un identificativo dell'utente, per il nome del socket di Byte."""
     if hasattr(os, "getuid"):

@@ -60,3 +60,17 @@ def test_every_character_and_accessory_draws(app):
         for aid, data in accs.items():
             f2, p2 = dress(frames, palette, skin_anchors(sid), {data["slot"]: aid})
             load_sprites(4, p2, f2)
+
+
+def test_dpi_from_x11_resources(monkeypatch):
+    from types import SimpleNamespace
+
+    from byte_pet.pet import scale_for_dpi
+
+    monkeypatch.setattr(system, "IS_LINUX", True)
+    monkeypatch.setattr(system.shutil, "which", lambda name: name)
+    out = 'RESOURCE_MANAGER(STRING) = "Xft.antialias:\\t1\\nXft.dpi:\\t192\\nXft.hinting:\\t1\\n"'
+    monkeypatch.setattr(system.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=out))
+    assert system.x11_dpi() == 192 and scale_for_dpi(192) == 8 and scale_for_dpi(96) == 4
+    out = "RESOURCE_MANAGER:  not found."  # all'accesso puo' non esserci ancora
+    assert system.x11_dpi() is None

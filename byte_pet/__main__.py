@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .i18n import _, set_language
@@ -98,6 +99,36 @@ def hide_dock_icon():
         pass
 
 
+def watch_late_scale(pet, app):
+    """All'accesso Byte puo' partire prima che il desktop dica a X11 la scala dello schermo.
+
+    Qt legge i DPI solo all'avvio: se nei primi due minuti la scala risulta diversa, Byte si riavvia
+    (cosi' tornano giusti anche menu e caratteri), al massimo una volta per ogni valore.
+    """
+    from PySide6.QtCore import QTimer
+    from .pet import scale_for_dpi
+    from .system import x11_dpi
+
+    timer = QTimer(app)
+    started = time.monotonic()
+
+    def check():
+        if time.monotonic() - started > 120:
+            timer.stop()
+            return
+        dpi = x11_dpi()
+        if dpi is None or scale_for_dpi(dpi) == pet.px or os.environ.get("BYTE_RESTART_DPI") == str(dpi):
+            return
+        timer.stop()
+        pet.brain.save()
+        os.environ["BYTE_RESTART_DPI"] = str(dpi)
+        args = sys.argv[1:] if getattr(sys, "frozen", False) else sys.orig_argv[1:]
+        os.execv(sys.executable, [sys.executable, *args])
+
+    timer.timeout.connect(check)
+    timer.start(2000)
+
+
 def main():
     from .config import Config
     set_language(Config().get("language", "auto"))
@@ -163,6 +194,8 @@ def main():
     pet = BytePet()
     pet.show_everywhere()
     server = serve(pet, app)  # noqa: F841 (deve restare vivo)
+    if app.platformName() == "xcb":
+        watch_late_scale(pet, app)
     app.aboutToQuit.connect(pet.brain.save)
     if pet.watcher:
         app.aboutToQuit.connect(pet.watcher.shutdown)

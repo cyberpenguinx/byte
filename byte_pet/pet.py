@@ -46,7 +46,11 @@ HEART = [".KK.KK.", "KRRKRRK", "KRRRRRK", ".KRRRK.", "..KRK..", "...K..."]
 def ui_scale():
     """4 su schermi normali, 8 su schermi HiDPI al 200%."""
     screen = QGuiApplication.primaryScreen()
-    return SCALE * max(1, round(screen.logicalDotsPerInch() / 96)) if screen else SCALE
+    return scale_for_dpi(screen.logicalDotsPerInch()) if screen else SCALE
+
+
+def scale_for_dpi(dpi):
+    return SCALE * max(1, round(dpi / 96))
 
 
 # suoni e notifiche cambiano da un sistema all'altro: vedi system.py
